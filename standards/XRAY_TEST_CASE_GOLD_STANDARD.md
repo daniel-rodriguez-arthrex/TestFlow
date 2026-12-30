@@ -1,7 +1,7 @@
 # Xray Test Case Gold Standard
 
-> TestFlow authoring reference. For publishing, follow [AGENTS.md](AGENTS.md)
-> and the [browser import workflow](.devin/skills/xray-csv-import/SKILL.md)
+> TestFlow authoring reference. For publishing, follow [AGENTS.md](../AGENTS.md)
+> and the [browser import workflow](../.devin/skills/xray-csv-import/SKILL.md)
 > instead of legacy script or API instructions in this reference.
 
 ## Manual tests are UI-first
@@ -30,9 +30,9 @@ Shared formatting, BDD, manual-step separation, API handling, and linking rules 
 
 | Project | Local Test Case Standard | Project-Specific Fields |
 |---------|--------------------------|-------------------------|
-| `ACTMG2` 1.x Windows | [Matrix 1.x Windows](MATRIX_TEST_CASE_GOLD_STANDARD_1X_WINDOWS.md) | Matrix labels, components, and confirmed target release |
+| `ACTMG2` 1.x Windows | `MATRIX_TEST_CASE_GOLD_STANDARD_1X_WINDOWS.md` (external) | Matrix labels, components, and confirmed target release |
 | `ACTMG2` 2.x Linux | [Matrix 2.x Linux](MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md) | Matrix labels, components, and confirmed target release |
-| `ACTWALL` | [WALL](WALL_TEST_CASE_GOLD_STANDARD.md) | Approved WALL labels and components; confirmed WALL release |
+| `ACTWALL` | `WALL_TEST_CASE_GOLD_STANDARD.md` (external) | Approved WALL labels and components; confirmed WALL release |
 
 Matrix examples below are ACTMG2-specific unless explicitly identified as shared. Never copy Matrix components, labels, architecture, or version IDs into ACTWALL tests. The WALL project is distinct from Matrix's Wall display layout.
 
@@ -152,7 +152,7 @@ additional_fields: {
 
 Explicitly set priority rather than relying on Jira's default. Confirm the test-work sprint; do not blindly inherit a development sprint or choose an arbitrary active sprint. Use current project metadata for field IDs, allowed values, and write payloads.
 
-Record each unfilled field locally with a reason: not applicable, not scheduled, unknown pending confirmation, or unavailable due to permissions/tooling. Never fabricate values or copy unrelated bug-only fields to make a test look complete. Follow the target project's standard for which fields block completion; ACTWALL's detailed checklist is in [WALL_TEST_CASE_GOLD_STANDARD.md](WALL_TEST_CASE_GOLD_STANDARD.md).
+Record each unfilled field locally with a reason: not applicable, not scheduled, unknown pending confirmation, or unavailable due to permissions/tooling. Never fabricate values or copy unrelated bug-only fields to make a test look complete. Follow the target project's standard for which fields block completion; ACTWALL's detailed checklist is in `WALL_TEST_CASE_GOLD_STANDARD.md` (external).
 
 ### Components
 **Matrix Gen 2 Only:**

@@ -1,30 +1,11 @@
-# TestFlow architecture and readiness review
+# TestFlow architecture
 
-**Scope:** Matrix Gen 2, Linux 2.x (`ACTMG2`). **Stage:** single-user pilot.
-This describes the current implementation, not a validated release or a proposed cloud architecture.
+[User guide](../README.md) | [Pilot roadmap](ROADMAP.md)
 
-TestFlow helps an SQA engineer turn a Jira ticket into independently executable manual tests.
-It keeps working copies locally. Jira and Xray remain the systems of record for published tests.
-An engineer decides what to save, review and publish. The AI does not approve its own work.
+TestFlow is a single-user Matrix Gen 2 Linux pilot. Local files and SQLite hold working
+state. Jira and Xray are authoritative for published tests. AI cannot approve a write.
 
-## 1. Where we stand
-
-The end-to-end workflow exists. The next milestone is to demonstrate that it produces better
-tests on real stories, not just that a request completes or every acceptance criterion (AC) is mapped.
-
-| Workstream | Implemented | Remaining evidence or decision |
-| --- | --- | --- |
-| 1. Recover AI work | Run IDs, checkpoints, repairs, revision history and recoverable batch suggestions | Exercise interruption and restart during a representative live run. Work never returned by the CLI cannot be recovered. |
-| 2. Execution reliability | Preflight estimates, deadlines, cancellation, progress, usage receipts and retry settings | Compare estimates and actual receipts on long runs. Lookup limits are instructions, not enforced spending caps. |
-| 3. Knowledge integrity | Versioned evidence, exclusions, approved corrections, Git freshness checks and traceability warnings | Check that the right facts reach the final steps and match actual product behavior. |
-| 4. Publication safety | Revision-bound approval, duplicate checks, identity checks, CSV fingerprints, readback, reconciliation and writer locks | Validate in an approved sandbox. Essential setup that exists only in local notes is still a risk. |
-| 5. Permanent benchmarks | Focused regression tests exist for earlier failures | Deferred. No recurring quality score or live-release benchmark has been established. |
-
-Additional pilot work includes persistent selections, batch review, reversible local deletion,
-repair notification fixes and structured coverage assessments. These are not a substitute for
-device testing or an independent release decision.
-
-## 2. Runtime and trust boundaries
+## Runtime and trust boundaries
 
 ```mermaid
 flowchart TB
@@ -59,25 +40,25 @@ Keep the service on loopback. Host and origin checks are not multi-user authenti
 Devin runs with the user's CLI permissions; a read-only prompt is not a sandbox. Keep credentials,
 patient data and sensitive material out of prompts, fixtures, research files and exports.
 
-## 3. Component map
+## Component map
 
 | Responsibility | Implementation |
 | --- | --- |
-| Navigation, editor, route state and analysis status | [main.tsx](main.tsx), [types.ts](types.ts) |
-| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](SprintPanel.tsx), [TicketPane.tsx](TicketPane.tsx), [Review.tsx](Review.tsx) |
-| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](Authoring.tsx), [ExecutionReview.tsx](ExecutionReview.tsx) |
-| Evidence inspection and connection status | [KnowledgeExplorer.tsx](KnowledgeExplorer.tsx), [Connections.tsx](Connections.tsx). [ContextExplorer.tsx](ContextExplorer.tsx) is a demo, not the live evidence store. |
-| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](app.py) |
-| Evidence collection, source versions, selection and prompt construction | [research.py](research.py), [knowledge.py](knowledge.py), [authoring_context.py](authoring_context.py) |
-| Request sizing, deduplication and splitting | [delivery.py](delivery.py) |
-| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](activity.py) |
-| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](Publish.tsx), [publish.py](publish.py), [jira_chrome.py](jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
+| Navigation, editor, route state and analysis status | [main.tsx](../testflow/main.tsx), [types.ts](../testflow/types.ts) |
+| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](../testflow/SprintPanel.tsx), [TicketPane.tsx](../testflow/TicketPane.tsx), [Review.tsx](../testflow/Review.tsx) |
+| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](../testflow/Authoring.tsx), [ExecutionReview.tsx](../testflow/ExecutionReview.tsx) |
+| Evidence inspection and connection status | [KnowledgeExplorer.tsx](../testflow/KnowledgeExplorer.tsx), [Connections.tsx](../testflow/Connections.tsx). [ContextExplorer.tsx](../testflow/ContextExplorer.tsx) is a demo, not the live evidence store. |
+| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/app.py) |
+| Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/research.py), [knowledge.py](../testflow/knowledge.py), [authoring_context.py](../testflow/authoring_context.py) |
+| Request sizing, deduplication and splitting | [delivery.py](../testflow/delivery.py) |
+| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/activity.py) |
+| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](../testflow/Publish.tsx), [publish.py](../testflow/publish.py), [jira_chrome.py](../testflow/jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
 
-Optional extensions: [knowledge_mcp.py](knowledge_mcp.py) exposes scoped read-only evidence.
-[team_sync.py](team_sync.py) and [team.sql](team.sql) support explicit exchange of approved
+Optional extensions: [knowledge_mcp.py](../testflow/knowledge_mcp.py) exposes scoped read-only evidence.
+[team_sync.py](../testflow/team_sync.py) and [team.sql](../testflow/team.sql) support explicit exchange of approved
 knowledge through PostgreSQL. Neither is a required dependency or automatic draft synchronization.
 
-## 4. Authoring and coverage
+## Authoring and coverage
 
 | Entry point | What it does | When saved tests change |
 | --- | --- | --- |
@@ -118,7 +99,7 @@ Zero proposals still require a rationale. A missing or malformed assessment is f
 incomplete; valid proposals can remain reviewable. The server checks report shape and cited
 IDs, not the truth of the reasoning. Matching titles are filtered, not proof of semantic uniqueness.
 
-## 5. Request lifecycle and recovery
+## Request lifecycle and recovery
 
 ```mermaid
 sequenceDiagram
@@ -155,14 +136,14 @@ This sequence describes gap checks and refinement, not initial draft generation.
   prepared input tokens per request. Whole-suite gap checks do not split. Oversized requests
   can be rejected. A live investigation is not repeated across multiple chunks.
 - Defaults are 900 seconds for live research and 300 seconds per saved-context call. The
-  saved group budget is at least 900 seconds. See [configuration](USER_GUIDE.md#local-devin-setup).
+  saved group budget is at least 900 seconds. See [configuration](#cli-configuration).
 - The backend can recover complete marked JSON at timeout, not text the CLI never emitted.
   Activity can reopen recoverable batch changes, unfinished work or staged drafts. Starting a
   retry is a new paid operation. Not every transient result, especially a gap report, survives restart.
 - Saves use revision checks. Batch saves and file-marker updates are not a single database
   transaction. After an interruption, reload and check actual saved state before retrying.
 
-## 6. Data ownership
+## Data ownership
 
 Paths are relative to `testflow/` unless stated otherwise.
 
@@ -183,7 +164,7 @@ The revision is a digest of normalized case content. An execution ID identifies 
 not a case version or a Jira key. Backing up only SQLite or only the repository misses part
 of the workspace. Preserve both the case files and local database before migrations.
 
-## 7. Publication boundary
+## Publication boundary
 
 1. Select reviewed, unlinked tests that pass local checks. An explicit publish action may
    open Chrome and start read-only checks. Reopening a URL does not authorize a write.
@@ -202,34 +183,75 @@ of the workspace. Preserve both the case files and local database before migrati
 The automated create path is for new tests. Already-linked updates require a separate handoff.
 Publication is not an atomic transaction across Jira, Xray and local files.
 
-## 8. Operations and review gates
+## CLI configuration
 
-Run one updated instance at `http://127.0.0.1:8765`. `npm run build` updates the frontend
-bundle; restarting the server loads Python changes. One does not replace the other.
-An older process can serve new JavaScript while still using old validation rules. If tests
-disappear, inspect `/api/cases` for skipped files, confirm the serving process and check
-Deleted tests before regenerating. Do not interrupt active AI or publishing work to restart.
+Use a Devin CLI that accepts UTF-8 piped stdin with `-p` and no prompt argument.
+`TESTFLOW_RESEARCH_SECONDS` and `TESTFLOW_OFFLINE_SECONDS` are clamped to 30-3600 seconds.
+The CLI runs with normal permissions; read-only prompt instructions are not a sandbox.
+
+If the CLI reports an untrusted workspace, open PowerShell at the TestFlow repository root (not the testflow subfolder) and run the interactive CLI below. Review the folder and only accept if you trust it. Exit the CLI and retry Analyze.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Devin\resources\app\extensions\windsurf\devin\bin\devin.exe" --process-model in-process --respect-workspace-trust true
+```
+
+For Bitbucket follow the Arthrex dev plugin setup for `ARTHREX_DEV_BITBUCKET_BASIC_AUTH`. Never paste secrets into TestFlow. Restart Devin and the TestFlow server after changing the environment. Confirm `bitbucketPullRequest` is listed before attempting PR analysis.
+
+## Optional integrations
+
+Run the following commands from `testflow/`.
+
+### Optional read-only knowledge MCP
+
+In a separate Python environment install `python -m pip install -r requirements-mcp.txt`. Configure a local
+stdio client to launch that Python with the absolute path to `knowledge_mcp.py` followed by explicit ticket
+keys, e.g. `ACTMG2-5308 ACTMG2-5462`. The server is not automatically registered or used by TestFlow.
+`get_ticket_evidence(ticket, section)` reads the local database in read-only mode. Refresh the ticket in TestFlow
+first. Use `all` or select `research`, `implementation`, `selectors`, `preview`, `standard`, `examples`,
+`correction` or `team`. Results are bounded excerpts of eligible sources, not live verification. Only grant access
+to clients authorized to receive those tickets and product standards. No draft bodies, CLI transcripts or
+write tools are exposed.
+
+### Optional PostgreSQL exchange
+
+Default operation is local only. An administrator must apply `team.sql` to a dedicated database as schema owner.
+Use individual non-owner logins without superuser or BYPASSRLS. Grant USAGE on schema testflow and SELECT on
+testflow.members and testflow.publications. Grant INSERT on testflow.publications only to designated publishers.
+Provision testflow.members rows with scope `ACTMG2/Linux/2.x`, login matching current_user and can_publish
+only for maintainers. Do not grant membership writes, UPDATE or DELETE to clients.
+
+Install `python -m pip install -r requirements-team.txt` and configure `TESTFLOW_TEAM_DSN` in your approved
+environment with a trusted CA. The CLI requires verified TLS. Never paste the connection string into TestFlow.
+Use `python team_sync.py pull ACTMG2-5308` to import current team publications. For an explicitly approved
+local replacement only, a maintainer can run `python team_sync.py publish TICKET --source SOURCE --version LOCAL_REVISION --expected TEAM_REVISION`
+using the explorer source identifier and revision. First team revision starts from expected 0. `withdraw` instead
+of `publish` appends a tombstone. Pull again to receive updates. Only approved replacement text, identifiers and
+digest are submitted; verify the text is appropriate to share. No draft, Git diff or source file is uploaded automatically.
+This is manual exchange, not background sync. Local approvals are not a second-person signoff. Team data already
+pulled remains in local history even if remote access is later revoked. Use managed devices and retention controls.
+
+## Run tests
+
+In another PowerShell at the repository root, with the built server running:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd testflow
+python -m pip install -r requirements-dev.txt
+npx playwright install chromium
+python -m pytest -q
+npm test
+```
+
+Browser tests use fixtures and simulated Jira, not a real publish. The PostgreSQL
+integration test requires a separate [local setup](#optional-postgresql-exchange).
+The synthetic `sample-case.json` uses ticket-shaped identifiers for tests only.
+
+Set `TESTFLOW_TEST_PG_BIN` to a local PostgreSQL bin directory and install the optional driver to include the
+isolated role/replication test. It starts a temporary loopback cluster and never uses the team connection.
 
 | Evidence | What it establishes | What it does not establish |
 | --- | --- | --- |
 | Python tests and synthetic CLI responses | Validation, recovery, research decisions and publication guards | Model judgment or current external integration behavior |
 | Workflow and browser fixtures | Selection, repair, review, assessment display, delete/restore and simulated publication | Live Jira writes or physical-device outcomes |
 | Local story preflight | Inputs, source selection, planned requests and estimated size | Final quality, complete research or final cost |
-
-### Recommended next checks
-
-1. **Coverage quality:** review a bounded `ACTMG2-5022` assessment. Require supported
-   negative scenarios or precise open questions, not a minimum number of generated tests.
-2. **Rewrite quality:** compare `ACTMG2-5371` suggestions with the corrected `ACTMG2-5308`
-   examples for independent setup, observable results, timing, mappings and unsupported claims.
-3. **Device evidence:** confirm controls and hardware outcomes on the intended build. Record
-   which assertions were observed and which remain assumptions.
-4. **Publishing:** in an approved sandbox, demonstrate duplicate handling, interrupted import,
-   reconciliation and independent readback before expanding use.
-5. **Operational decisions:** decide whether to enforce a single-instance/version check and
-   a maximum of four BDD clauses. Current validation requires ordered GIVEN, WHEN and THEN
-   with optional AND clauses; it does not enforce the proposed four-clause maximum.
-
-See [setup and verification commands](../README.md), [product scope](PRODUCT.md) and the
-[original reliability audit](RELIABILITY-AUDIT.md). The audit is a historical baseline, not a
-list of currently reproducible defects. This document is not a formal validation report.
