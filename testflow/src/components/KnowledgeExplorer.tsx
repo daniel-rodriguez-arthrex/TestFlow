@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react'
-import {formatRelativeTime} from './types'
+import {formatRelativeTime} from '../types'
 
 type RecordRow = {
   ticket: string; state?: string; proposal?: string

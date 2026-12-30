@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 JIRA = "https://arthrex.atlassian.net"
 IMPORTER = JIRA + ("/secure/BulkCreateSetupPage!default.jspa"

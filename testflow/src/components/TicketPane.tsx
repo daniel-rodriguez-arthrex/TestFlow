@@ -3,9 +3,9 @@ import {Check, Copy, ExternalLink, Pencil, RefreshCw, Trash2, Wand2} from 'lucid
 import {BatchReview, Workspace} from './Review'
 import {Menu} from './Menu'
 import {GapPlanner, GapReport, ProposalRequest, ResearchMode, ResearchModes} from './Authoring'
-import type {AnalysisResult} from './types'
+import type {AnalysisResult} from '../types'
 import {ResearchContext} from './ExecutionReview'
-import {ModelOption, PublishCandidate, SprintData, Test, TicketPreview, formatRelativeTime, issueKind, jira, readiness, reviewNotes, statusOf} from './types'
+import {ModelOption, PublishCandidate, SprintData, Test, TicketPreview, formatRelativeTime, issueKind, jira, readiness, reviewNotes, statusOf} from '../types'
 
 type Props = {
   ticket: string

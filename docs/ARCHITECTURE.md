@@ -44,18 +44,18 @@ patient data and sensitive material out of prompts, fixtures, research files and
 
 | Responsibility | Implementation |
 | --- | --- |
-| Navigation, editor, route state and analysis status | [main.tsx](../testflow/main.tsx), [types.ts](../testflow/types.ts) |
-| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](../testflow/SprintPanel.tsx), [TicketPane.tsx](../testflow/TicketPane.tsx), [Review.tsx](../testflow/Review.tsx) |
-| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](../testflow/Authoring.tsx), [ExecutionReview.tsx](../testflow/ExecutionReview.tsx) |
-| Evidence inspection and connection status | [KnowledgeExplorer.tsx](../testflow/KnowledgeExplorer.tsx), [Connections.tsx](../testflow/Connections.tsx). [ContextExplorer.tsx](../testflow/ContextExplorer.tsx) is a demo, not the live evidence store. |
-| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/app.py) |
-| Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/research.py), [knowledge.py](../testflow/knowledge.py), [authoring_context.py](../testflow/authoring_context.py) |
-| Request sizing, deduplication and splitting | [delivery.py](../testflow/delivery.py) |
-| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/activity.py) |
-| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](../testflow/Publish.tsx), [publish.py](../testflow/publish.py), [jira_chrome.py](../testflow/jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
+| Navigation, editor, route state and analysis status | [main.tsx](../testflow/src/main.tsx), [types.ts](../testflow/src/types.ts) |
+| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](../testflow/src/components/SprintPanel.tsx), [TicketPane.tsx](../testflow/src/components/TicketPane.tsx), [Review.tsx](../testflow/src/components/Review.tsx) |
+| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](../testflow/src/components/Authoring.tsx), [ExecutionReview.tsx](../testflow/src/components/ExecutionReview.tsx) |
+| Evidence inspection and connection status | [KnowledgeExplorer.tsx](../testflow/src/components/KnowledgeExplorer.tsx), [Connections.tsx](../testflow/src/components/Connections.tsx). [ContextExplorer.tsx](../testflow/src/components/ContextExplorer.tsx) is a demo, not the live evidence store. |
+| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/server/app.py) |
+| Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/server/research.py), [knowledge.py](../testflow/server/knowledge.py), [authoring_context.py](../testflow/server/authoring_context.py) |
+| Request sizing, deduplication and splitting | [delivery.py](../testflow/server/delivery.py) |
+| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/server/activity.py) |
+| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](../testflow/src/components/Publish.tsx), [publish.py](../testflow/server/publish.py), [jira_chrome.py](../testflow/server/jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
 
-Optional extensions: [knowledge_mcp.py](../testflow/knowledge_mcp.py) exposes scoped read-only evidence.
-[team_sync.py](../testflow/team_sync.py) and [team.sql](../testflow/team.sql) support explicit exchange of approved
+Optional extensions: [knowledge_mcp.py](../testflow/server/knowledge_mcp.py) exposes scoped read-only evidence.
+[team_sync.py](../testflow/server/team_sync.py) and [team.sql](../testflow/server/team.sql) support explicit exchange of approved
 knowledge through PostgreSQL. Neither is a required dependency or automatic draft synchronization.
 
 ## Authoring and coverage
@@ -203,8 +203,8 @@ Run the following commands from `testflow/`.
 
 ### Optional read-only knowledge MCP
 
-In a separate Python environment install `python -m pip install -r requirements-mcp.txt`. Configure a local
-stdio client to launch that Python with the absolute path to `knowledge_mcp.py` followed by explicit ticket
+In a separate Python environment install `python -m pip install -r requirements/mcp.txt`. Configure a local
+stdio client to launch that Python with the absolute path to `server/knowledge_mcp.py` followed by explicit ticket
 keys, e.g. `ACTMG2-5308 ACTMG2-5462`. The server is not automatically registered or used by TestFlow.
 `get_ticket_evidence(ticket, section)` reads the local database in read-only mode. Refresh the ticket in TestFlow
 first. Use `all` or select `research`, `implementation`, `selectors`, `preview`, `standard`, `examples`,
@@ -220,10 +220,10 @@ testflow.members and testflow.publications. Grant INSERT on testflow.publication
 Provision testflow.members rows with scope `ACTMG2/Linux/2.x`, login matching current_user and can_publish
 only for maintainers. Do not grant membership writes, UPDATE or DELETE to clients.
 
-Install `python -m pip install -r requirements-team.txt` and configure `TESTFLOW_TEAM_DSN` in your approved
+Install `python -m pip install -r requirements/team.txt` and configure `TESTFLOW_TEAM_DSN` in your approved
 environment with a trusted CA. The CLI requires verified TLS. Never paste the connection string into TestFlow.
-Use `python team_sync.py pull ACTMG2-5308` to import current team publications. For an explicitly approved
-local replacement only, a maintainer can run `python team_sync.py publish TICKET --source SOURCE --version LOCAL_REVISION --expected TEAM_REVISION`
+Use `python server/team_sync.py pull ACTMG2-5308` to import current team publications. For an explicitly approved
+local replacement only, a maintainer can run `python server/team_sync.py publish TICKET --source SOURCE --version LOCAL_REVISION --expected TEAM_REVISION`
 using the explorer source identifier and revision. First team revision starts from expected 0. `withdraw` instead
 of `publish` appends a tombstone. Pull again to receive updates. Only approved replacement text, identifiers and
 digest are submitted; verify the text is appropriate to share. No draft, Git diff or source file is uploaded automatically.
@@ -237,7 +237,7 @@ In another PowerShell at the repository root, with the built server running:
 ```powershell
 .\.venv\Scripts\Activate.ps1
 cd testflow
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements/dev.txt
 npx playwright install chromium
 python -m pytest -q
 npm test

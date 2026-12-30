@@ -1,5 +1,5 @@
 import React, {createContext, useContext, useEffect, useState} from 'react'
-import {executionChecks, ResearchRecord, Test} from './types'
+import {executionChecks, ResearchRecord, Test} from '../types'
 
 export const ResearchContext = createContext<ResearchRecord[]>([])
 

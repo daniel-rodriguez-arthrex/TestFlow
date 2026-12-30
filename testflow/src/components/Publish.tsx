@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react'
 import {Check, CircleAlert, ExternalLink, RefreshCw} from 'lucide-react'
-import {Step, Test, jira, publishSelection} from './types'
+import {Step, Test, jira, publishSelection} from '../types'
 
 type Case = {
   id: string; revision: string; summary: string; priority: string; type: string; version: string

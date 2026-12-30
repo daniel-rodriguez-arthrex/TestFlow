@@ -24,7 +24,7 @@ class DashboardTests(unittest.TestCase):
         # Individual CLI tests substitute a fake process. Never start a real CLI in this suite.
         self.enterContext(patch("app.subprocess.Popen", side_effect=AssertionError("Offline tests cannot launch processes")))
         self.client = TestClient(app.app, base_url="http://localhost")
-        self.case = json.loads((app.BASE / "sample-case.json").read_text())
+        self.case = json.loads(Path(__file__).with_name("sample-case.json").read_text())
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(app, "DATA", folder))
         self.enterContext(patch.object(app, "INBOX", folder / "inbox"))

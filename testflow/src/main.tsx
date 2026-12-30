@@ -37,10 +37,10 @@ import {
 import '@fontsource-variable/ibm-plex-sans'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
-import {Connections} from './Connections'
-import {SprintPanel} from './SprintPanel'
-import {TicketPane} from './TicketPane'
-import {Activity, Authoring, BatchRefine, ChangeSet, ProposalRequest, ResearchMode, ResearchModes, SavedRun} from './Authoring'
+import {Connections} from './components/Connections'
+import {SprintPanel} from './components/SprintPanel'
+import {TicketPane} from './components/TicketPane'
+import {Activity, Authoring, BatchRefine, ChangeSet, ProposalRequest, ResearchMode, ResearchModes, SavedRun} from './components/Authoring'
 import {
   AnalysisResult,
   AnalysisStatus,
@@ -77,13 +77,13 @@ import {
   statusOf,
   validateDraft,
 } from './types'
-import {Menu} from './Menu'
-import {Publish, useReadiness} from './Publish'
-import {useWorkingBatch} from './Review'
-import './style.css'
-import {ContextExplorer} from './ContextExplorer'
-import {KnowledgeExplorer} from './KnowledgeExplorer'
-import {ResearchContext, useTicketResearch} from './ExecutionReview'
+import {Menu} from './components/Menu'
+import {Publish, useReadiness} from './components/Publish'
+import {useWorkingBatch} from './components/Review'
+import './styles/style.css'
+import {ContextExplorer} from './components/ContextExplorer'
+import {KnowledgeExplorer} from './components/KnowledgeExplorer'
+import {ResearchContext, useTicketResearch} from './components/ExecutionReview'
 
 const columns = ['Action', 'Data', 'Expected result']
 const DEFAULT_COMPONENT = 'matrix-app'

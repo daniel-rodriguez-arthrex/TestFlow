@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {analysisSummary, executionChecks, publishHash, publishSelection, readRoute, markReviewed, readiness, workingBatch, reviewQueue, stepOrigins} from './types.ts'
+import {analysisSummary, executionChecks, publishHash, publishSelection, readRoute, markReviewed, readiness, workingBatch, reviewQueue, stepOrigins} from '../src/types.ts'
 import pilot from './sample-case.json' with {type: 'json'}
 
 test('preserve unambiguous links across insertion, reordering and result edits', () => {

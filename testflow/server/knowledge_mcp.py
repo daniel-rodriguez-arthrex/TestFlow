@@ -28,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tickets", nargs="+")
     allowed = set(parser.parse_args().tickets)
-    base = Path(__file__).resolve().parent
+    base = Path(__file__).resolve().parents[1]
     collector = Collector(base.parent, base / "data")
     server = FastMCP("TestFlow knowledge")
 

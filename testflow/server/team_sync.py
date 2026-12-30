@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--version", type=int)
     parser.add_argument("--expected", type=int)
     args = parser.parse_args()
-    base = Path(__file__).resolve().parent
+    base = Path(__file__).resolve().parents[1]
     collector = Collector(base.parent, base / "data")
     if not collector.key.fullmatch(args.ticket):
         parser.error("Invalid ticket.")

@@ -43,7 +43,7 @@ class TeamSyncTests(unittest.TestCase):
                     raise
                 time.sleep(.1)
         self.addCleanup(db.close)
-        schema = Path(__file__).with_name("team.sql").read_text()
+        schema = Path(__file__).resolve().parents[1].joinpath("server/team.sql").read_text()
         db.execute(schema)
         db.execute(schema)
         db.execute("""CREATE ROLE reviewer; CREATE ROLE reader; CREATE ROLE outsider;

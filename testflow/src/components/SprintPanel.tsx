@@ -10,7 +10,7 @@ import {
   parseTicketKey,
   priorityKind,
   statusOf,
-} from './types'
+} from '../types'
 
 type Filter = 'all' | 'bugs' | 'stories' | 'local'
 

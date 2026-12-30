@@ -17,7 +17,7 @@ from jira_chrome import SignIn, Stop
 
 ORIGIN = {"origin": "http://localhost"}
 TICKET = "ACTMG2-5442"
-PILOT = json.loads((app.BASE / "sample-case.json").read_text())
+PILOT = json.loads(Path(__file__).with_name("sample-case.json").read_text())
 
 
 class FakeJira:

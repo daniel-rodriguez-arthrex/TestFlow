@@ -52,7 +52,7 @@ class KnowledgeTests(unittest.TestCase):
             list(collector.documents("../other"))
 
     def test_bundled_standards_supply_all_authoring_sections(self):
-        pack = authoring_context.references(Path(__file__).resolve().parents[1], "")
+        pack = authoring_context.references(Path(__file__).resolve().parents[2], "")
         for section in ("UI Terminology", "Manual tests are UI-first", "Input Field Checklist"):
             with self.subTest(section=section):
                 self.assertTrue(pack[section].strip())

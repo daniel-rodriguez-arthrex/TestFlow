@@ -2,9 +2,9 @@
   "name": "testflow",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit --strict --skipLibCheck --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 main.tsx && vite build",
-    "start": "python -m uvicorn app:app --host 127.0.0.1 --port 8765",
-    "test": "node --experimental-strip-types --test workflow.test.mjs && node --test dashboard.test.cjs publish.test.cjs"
+    "build": "tsc --noEmit --strict --skipLibCheck --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 src/main.tsx && vite build",
+    "start": "python -m uvicorn app:app --app-dir server --host 127.0.0.1 --port 8765",
+    "test": "node --experimental-strip-types --test tests/workflow.test.mjs && node --test tests/dashboard.test.cjs tests/publish.test.cjs"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "5.3.1",

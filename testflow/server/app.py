@@ -28,7 +28,7 @@ import delivery
 import publish
 import research
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parents[1]
 DATA = BASE / "data"
 INBOX = BASE.parent / "temp"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

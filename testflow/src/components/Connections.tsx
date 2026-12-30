@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react'
 import {CircleAlert, CircleCheck, CircleDashed, RefreshCw} from 'lucide-react'
-import {ConnectionSettings, Connector} from './types'
+import {ConnectionSettings, Connector} from '../types'
 
 const services = [
   ['getJiraIssue', 'Jira', 'Active sprint queue, ticket analysis, acceptance criteria and linked test checks'],

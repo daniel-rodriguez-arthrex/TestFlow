@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {Check, ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react'
-import {PublishCandidate, Test, markReviewed, readiness, statusOf, workingBatch} from './types'
+import {PublishCandidate, Test, markReviewed, readiness, statusOf, workingBatch} from '../types'
 
 type Session = {picked: string[]; filter: string; reviewing: string[]; skip: string[]; current?: string}
 const empty: Session = {picked: [], filter: 'All', reviewing: [], skip: []}

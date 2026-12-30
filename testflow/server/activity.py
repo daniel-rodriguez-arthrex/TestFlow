@@ -29,7 +29,7 @@ def writer(data, purpose):
 
 
 def database_path(data):
-    if data == Path(__file__).resolve().parent / "data":
+    if data == Path(__file__).resolve().parents[1] / "data":
         folder = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "TestFlow"
     else:
         folder = data / ".cache"

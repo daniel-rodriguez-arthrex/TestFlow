@@ -1,6 +1,6 @@
 import React, {useState} from 'react'
 import {ArrowRight, History, Undo2} from 'lucide-react'
-import './explorer.css'
+import '../styles/explorer.css'
 
 const rule = 'The source display cannot receive its own stream'
 const exception = ' when loopback is off. With loopback on, the return route is allowed'

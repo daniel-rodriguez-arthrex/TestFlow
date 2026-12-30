@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {X} from 'lucide-react'
 import {ExecutionReview} from './ExecutionReview'
-import {AnalysisResult, AnalysisStatus, DeliveryPlan, ModelOption, Test, keyOf, statusOf, stepOrigins, validateDraft} from './types'
+import {AnalysisResult, AnalysisStatus, DeliveryPlan, ModelOption, Test, keyOf, statusOf, stepOrigins, validateDraft} from '../types'
 
 const fields = ['summary', 'scenario', 'bdd', 'preconditions', 'steps', 'notes'] as const
 type Field = typeof fields[number]
