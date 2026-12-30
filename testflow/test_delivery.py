@@ -1,0 +1,63 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import delivery
+from knowledge_mcp import main, read_evidence
+from research import Collector
+
+
+class DeliveryTests(unittest.TestCase):
+    def test_mcp_registers_only_the_scoped_reader(self):
+        sdk = MagicMock()
+        server = sdk.FastMCP.return_value
+        server.tool.return_value.side_effect = lambda fn: fn
+        with patch.dict("sys.modules", {"mcp.server.fastmcp": sdk}), \
+                patch("sys.argv", ["knowledge_mcp", "ACTMG2-1"]), patch("knowledge_mcp.read_evidence") as read:
+            main()
+            server.run.assert_called_once_with(transport="stdio")
+            server.tool.assert_called_once_with()
+            server.tool.return_value.call_args.args[0]("ACTMG2-1", "selectors")
+            self.assertEqual(read.call_args.args[1:], ({"ACTMG2-1"}, "ACTMG2-1", "selectors"))
+
+    def test_lossless_compression_preserves_case_order_and_step_data(self):
+        control = "Source only: system-event-logging-switch on the Logs screen"
+        row = ["Open Settings", "Use the device under test", "Exit Kiosk Mode appears alongside the other settings"]
+        cases = {str(i): {"steps": [row, ["Open", str(i), "Visible"], row],
+                          "references": {"workflow": ["Settings"], "controls": {str(i+1): control}}}
+                 for i in range(50)}
+        context = {"cases": cases, "standardsAndCandidates":{"references":["Source evidence"]}}
+        prompts, plan = delivery.plan("instructions", context, "suffix", True, "model")
+        self.assertEqual(plan["requests"], 5)
+        self.assertGreater(plan["savedChars"], 0)
+        restored = {}
+        for prompt in prompts:
+            chunk = json.loads(prompt.split("\n")[1])
+            self.assertEqual(chunk["standardsAndCandidates"], context["standardsAndCandidates"])
+            for name, item in chunk["cases"].items():
+                refs = item["references"] | chunk["sharedReferences"]
+                refs["controls"] = {k: chunk["controlDefinitions"][v] for k,v in refs["controls"].items()}
+                restored[name] = dict(references=refs, steps=[
+                    chunk["stepDefinitions"][s] if isinstance(s, str) else s for s in item["steps"]])
+        self.assertEqual(restored, cases)
+        self.assertEqual(list(restored), list(cases))
+        with self.assertRaises(ValueError):
+            delivery.plan("x"*50000, context, "", True, "")
+
+    def test_read_only_evidence_never_returns_superseded_or_excluded_content(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        collector = Collector(root, root/"data")
+        key = "ACTMG2-1"
+        with collector.store.transaction() as db:
+            collector.store.put(db, "notes", key, "research", "old item")
+            collector.store.put(db, "notes", key, "research", "new item")
+            collector.store.put(db, "other", key, "research", "rejected")
+            collector.store.review(db, key, "other", 1, "exclude")
+            collector.store.put(db, key+":input", key, "input", "prompt")
+        with self.assertRaises(ValueError):
+            read_evidence(collector, {key}, "ACTMG2-2")
+        result = read_evidence(collector, {key}, key, "research")
+        self.assertEqual([r["excerpt"] for r in result["references"]], ["new item"])
+        self.assertNotIn("prompt", str(read_evidence(collector, {key}, key)))

@@ -1,0 +1,41 @@
+{
+  "id": "TC-WRS-017",
+  "bug": "ACTMG2-5466",
+  "xray": "ACTMG2-5509",
+  "summary": "Sample settings - Display name survives navigation",
+  "priority": "Minor",
+  "label": "MG2_Configuration",
+  "version": "Matrix Gen 2 2.1.0",
+  "component": "matrix-app",
+  "type": "Functional",
+  "scenario": "Save a display name in a simulated room.",
+  "bdd": [
+    "GIVEN a sample display is configured",
+    "WHEN the display name is saved",
+    "THEN the selected name remains visible after navigation"
+  ],
+  "preconditions": ["The simulated room has one display."],
+  "notes": ["Synthetic test fixture only. Do not publish."],
+  "steps": [
+    ["Choose a room", "Sample room", "The room opens."],
+    ["Open Settings", "", "The settings list appears."],
+    ["Select Displays", "", "One display appears."],
+    ["Select the display", "A", "The details appear."],
+    ["Choose Edit", "", "The name field is editable."],
+    ["Enter a name", "Demo", "The field shows Demo."],
+    ["Save the name", "", "The name is saved."],
+    ["Return to Displays", "", "Demo is listed."],
+    ["Open Demo", "", "The details appear."],
+    ["Read the name", "", "The value remains Demo."],
+    ["Close the details", "", "The display list appears."],
+    ["Close Settings", "", "The room appears."]
+  ],
+  "stepCriteria": {"5":[0],"6":[0],"7":[0],"8":[0],"9":[0],"10":[0]},
+  "mapped": [0],
+  "context": {
+    "issueType": "Bug", "title": "Sample display name", "status": "Working",
+    "description": "Exercise a simulated settings screen.",
+    "criteria": ["A saved display name persists after reopening the display."],
+    "workflow": ["Settings", "Displays"], "pr": "", "developer": ""
+  }
+}

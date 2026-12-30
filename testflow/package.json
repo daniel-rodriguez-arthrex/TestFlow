@@ -1,0 +1,22 @@
+{
+  "name": "testflow",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit --strict --skipLibCheck --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 main.tsx && vite build",
+    "start": "python -m uvicorn app:app --host 127.0.0.1 --port 8765",
+    "test": "node --experimental-strip-types --test workflow.test.mjs && node --test dashboard.test.cjs publish.test.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@playwright/mcp": "0.0.88",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^0.562.0",
+    "playwright": "^1.61.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}
