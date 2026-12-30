@@ -2,6 +2,8 @@ import React, {useEffect, useState} from 'react'
 import {Check, Copy, ExternalLink, Pencil, RefreshCw, Trash2, Wand2} from 'lucide-react'
 import {BatchReview, Workspace} from './Review'
 import {Menu} from './Menu'
+import {ImageField, ImageStatus, useImages} from './Attachments'
+import {ProposedTest} from './ProposalDiff'
 import {GapPlanner, GapReport, ProposalRequest, ResearchMode, ResearchModes} from './Authoring'
 import type {AnalysisResult} from '../types'
 import {ResearchContext} from './ExecutionReview'
@@ -12,8 +14,8 @@ type Props = {
   sprint: SprintData
   all: Test[]
   busy: boolean
-  onGenerate: (expectations: string, mode: ResearchMode) => void
-  onPlan: (expectations: string) => void
+  onGenerate: (expectations: string, mode: ResearchMode, images: string[]) => void
+  onPlan: (expectations: string, images: string[]) => void
   models: ModelOption[]
   model: string
   onModel: (model: string) => void
@@ -57,6 +59,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
   const [selected, setSelected] = useState<string[]>([])
   const [engineering, includeEngineering] = useState(false)
   const [instructions, setInstructions] = useState('')
+  const images = useImages()
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [preview, setPreview] = useState<TicketPreview>()
@@ -113,7 +116,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
   const local = `Test cases (${cases.length})`
   const plan = latest?.plan ?? context?.plan
   const canPlan = issueKind(latest?.issueType ?? context?.issueType) === 'story' && !plan
-  const blocked = busy || loading || expectations.length > 2000
+  const blocked = busy || loading || images.uploading || expectations.length > 2000
   const newCase = () => onNew({
     title: latest?.title || context?.title || ticket, issueType: latest?.issueType || context?.issueType,
     status: latest?.status || context?.status || '', description: description || '', criteria: criteria ?? [],
@@ -263,10 +266,12 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
                 {models.map(m => <option key={m.id} value={m.id}>{m.label}{m.costTier ? ` · ${m.costTier}` : ''}</option>)}
               </select>
             </label>
-            <label>Generation instructions (optional)
-              <textarea rows={2} value={instructions} maxLength={2000} disabled={busy}
-                placeholder="Focus on specific workflows or edge cases" onChange={e => setInstructions(e.target.value)}/>
-            </label>
+            <ImageField images={images} disabled={busy}>
+              <label>Generation instructions (optional)
+                <textarea rows={2} value={instructions} maxLength={2000} disabled={busy}
+                  placeholder="Focus on specific workflows or edge cases" onChange={e => setInstructions(e.target.value)}/>
+              </label>
+            </ImageField>
           </div>
           <label className="criterion-focus">
             <input type="checkbox" checked={engineering} disabled={busy} onChange={e => includeEngineering(e.target.checked)} />
@@ -277,12 +282,12 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
           {mode === 'saved' && !cached && <p role="status">Load ticket details first or switch to Automatic.</p>}
         </>}
         <div className="row actions">
-          {canPlan && <button className="quiet" disabled={blocked} onClick={() => onPlan(expectations)} aria-describedby="overview-plan-info">Propose test plan</button>}
+          {canPlan && <button className="quiet" disabled={blocked} onClick={() => onPlan(expectations,images.ids)} aria-describedby="overview-plan-info">Propose test plan</button>}
           <button className="outline" onClick={newCase}><Pencil />Write a test</button>
           {cases.length ? <button className="primary" onClick={() => cases.length > 1 ? select('Test cases') : onOpen(cases[0])}>Open saved tests</button>
             : archived.length ? <button className="primary" onClick={() => select('Test cases')}>View deleted tests</button>
             : <button className="primary" disabled={blocked || (mode === 'saved' && !cached)}
-              onClick={() => onGenerate(expectations,mode)}>Generate test cases</button>}
+              onClick={() => onGenerate(expectations,mode,images.ids)}>Generate test cases</button>}
         </div>
         </div>
       </div>}
@@ -330,7 +335,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
           <button className="quiet" onClick={newCase}><Pencil />Write a test</button>
           <button className={scope.length ? 'outline' : 'primary'} disabled={blocked || cases.length > 100 || (!cases.length && (!!archived.length || (mode === 'saved' && !cached)))}
             title={cases.length ? 'Review research and estimate before checking coverage' : 'Generate drafts with Devin AI'}
-            onClick={() => cases.length ? setPlanning(true) : onGenerate(expectations,mode)}><Wand2 />Generate with AI</button>
+            onClick={() => cases.length ? setPlanning(true) : onGenerate(expectations,mode,images.ids)}><Wand2 />Generate with AI</button>
           </>}
             {!!selection.length && batch.every(deletable) && <button className="outline" disabled={busy || pending}
               onClick={() => setDeleting(batch)}><Trash2 />Delete selected</button>}
@@ -356,6 +361,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
             run={request => {setPlanning(false); onAssess(request)}}/>}
         {!!cases.length && !selection.length && !planning && !assessment &&
           <p className="ticket-hint">Mapping criteria does not confirm negative, edge or recovery coverage. Generate with AI checks for gaps without changing saved tests.</p>}
+        <ImageStatus report={assessment?.images} />
         {assessment && <GapReport result={assessment}>
           {assessment.proposals?.filter(item => !cases.some(c => c.id === item.id)).map(item => {
             const notes = item.notes.filter(note => /^(positive|negative|edge|recovery) scenario:/i.test(note))
@@ -366,6 +372,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
                   <summary>{note.split(':',1)[0]}</summary>
                   <p>{note.slice(note.indexOf(':')+1).trim()}</p>
                 </details>)}
+                <details><summary>Preview steps ({item.steps.length})</summary><ProposedTest item={item} /></details>
               </div>
               <button className="outline" onClick={() => onAccept(item)}>Open in editor</button>
             </div>
@@ -447,7 +454,8 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
             {c.context.developer && <p>{c.context.developer}</p>}
             {e && <>
               <dl>{Object.entries({Requirements: e.requirements, Criteria: e.criteria, Comments: e.comments,
-                'Existing tests': e.existingTests, Bitbucket: e.bitbucket, Application: e.application})
+                'Existing tests': e.existingTests, Bitbucket: e.bitbucket, 'Local git (TestFlow)': e.localGit ?? 'notChecked',
+                Application: e.application})
                 .map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{labels[value] ?? value}</dd></div>)}</dl>
               {e.pullRequests.map(pr => <p key={pr.url}><a href={pr.url} target="_blank" rel="noreferrer">{pr.url}</a> · {labels[pr.review]} {pr.commit}</p>)}
             </>}

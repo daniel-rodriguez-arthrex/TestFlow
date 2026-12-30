@@ -114,8 +114,9 @@ test('batch preview shares saved research and protects each draft revision', asy
       const input = request.postDataJSON()
       calls.push(input)
       return route.fulfill({json:{batch:true, mode:'refine', targets:input.targets,
+        images:{attached:2, viewed:1},
         proposals:cases.map(c => ({...c, bdd:['GIVEN offline', 'AND enabled', 'WHEN logged', 'THEN sent'],
-          notes:['Updated notes']}))}})
+          steps:[['Prepare the display','','Display is ready'], ...c.steps], notes:['Updated notes']}))}})
     }
     if (request.method() === 'POST' && path === '/api/cases') {
       assert.deepEqual(request.postDataJSON().bdd, ['GIVEN offline', 'AND enabled', 'WHEN logged', 'THEN sent'])
@@ -163,6 +164,19 @@ test('batch preview shares saved research and protects each draft revision', asy
   await page.getByText('Not included: old.md').waitFor()
   assert.equal(calls.length, 0)
   await click('Refine 2 tests (2 AI requests)')
+  await page.getByText(/confirms only 1 of 2 attached images/).waitFor()
+  const steps = page.locator('.diff-field').filter({has: page.getByRole('heading', {name:'Steps', exact:true})}).first()
+  assert.equal(await steps.locator('.diff-row.added').count(), 1)
+  assert.equal(await steps.locator('.diff-row.changed, .diff-row.removed').count(), 0)
+  await page.getByRole('button', {name:'Final version'}).first().click()
+  assert.equal(await steps.locator('.diff-row.plain').count(), pilot.steps.length + 1)
+  assert.equal(await page.locator('.batch-change').first().locator('ins, del').count(), 0)
+  await page.getByRole('button', {name:'Changes', exact:true}).first().click()
+  await page.getByText('Compare changes').last().click()
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({width, height:800})
+    assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth), `Comparison overflow at ${width}`)
+  }
   await click('Refine again')
   assert.equal(await page.getByLabel('What should change across 2 tests?').inputValue(),'Improve wording')
   await click('Back to suggestions')
@@ -562,7 +576,7 @@ test('empty workspace, sprint triage, ticket context and saved evidence do not s
   await filter.fill('')
   await p.locator('.sprint-row-main').first().click()
   await click('Sources')
-  await p.getByText('Not checked').waitFor()
+  await p.getByText('Not checked').first().waitFor()
   await p.getByText(/Link only/).waitFor()
   const source = {source: 'research/index.md', kind: 'research', trust: 'Prior research', current: true,
     version: 2, captured: now, excluded: 0, body: 'Source findings', links: [{relation:'PR',target:'matrix-app#1'}]}
@@ -790,6 +804,17 @@ test('tab order, smart defaults, in-place tabbed editing, sprint worklist, backg
     checks = {atlassian: nextCheck, alternate: 'unknown', 'mcp-playwright': 'available'}
     if (nextCheck === 'connected') previous = ['atlassian']
     return route.fulfill({json: checks})
+  })
+  let repoSyncs = 0
+  await p.route('**/api/repositories**', route => {
+    if (route.request().method() === 'POST') repoSyncs++
+    const state = repoSyncs ? 'ready' : 'missing'
+    const row = (name, used) => ({name, role: 'product', state: used ? state : 'missing', problem: '',
+      updatedAt: used && repoSyncs ? 1 : null})
+    return route.fulfill({json: {running: false, cacheDir: 'C:/cache', projects: [
+      {key: 'ACTMG2', title: 'Matrix Gen 2', used: true, repositories: [row('matrix-api-linux', true)]},
+      {key: 'ACTORC', title: 'OR Command', used: false, repositories: [row('or-command', false)]},
+    ]}})
   })
 
   await p.goto(`${process.env.TESTFLOW_URL || 'http://127.0.0.1:8765'}/#${pilot.bug}/${pilot.id}`)
@@ -1062,7 +1087,7 @@ test('tab order, smart defaults, in-place tabbed editing, sprint worklist, backg
   assert.deepEqual(previews, ['ACTMG2-5442'])
   assert.equal(await p.locator('.analysis-bar .run-receipt').count(), 0)
   await p.locator('.analysis-bar').getByRole('button', {name: 'Details'}).click()
-  assert.match(await p.locator('.analysis-bar .run-receipt').innerText(), /48s · 34\.2k tokens \(28\.0k cached\) · Claude Sonnet 4\.6/)
+  assert.match(await p.locator('.analysis-bar .run-receipt').innerText(), /48s · 6\.2k new \+ 28\.0k cached tokens · Claude Sonnet 4\.6/)
   await p.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {value: {
       async writeText(text) {
@@ -1130,7 +1155,14 @@ test('tab order, smart defaults, in-place tabbed editing, sprint worklist, backg
   await click('More')
   await click('Connections')
   await p.locator('.connection-state').filter({hasText: 'Missing credential'}).waitFor()
-  assert.deepEqual(await p.locator('.connector h3').allTextContents(), ['Devin CLI', 'Jira', 'Bitbucket', 'Playwright'])
+  const repoRow = p.locator('.connector').filter({has: p.getByRole('heading', {name: 'Code repositories'})})
+  await repoRow.getByText('0 of 1 ready.').waitFor()
+  assert.deepEqual(await p.locator('.connector h3').allTextContents(),
+    ['Devin CLI', 'Jira', 'Bitbucket', 'Playwright', 'Code repositories'])
+  await click('Set up code access')
+  await repoRow.locator('.ready').waitFor()
+  assert.equal(repoSyncs, 1)
+  await repoRow.getByText('1 of 1 ready.').waitFor()
   const jiraRow = p.locator('.connector').filter({has: p.getByRole('heading', {name: 'Jira'})})
   await click('Check connections with Devin AI')
   await click('Sign in')
@@ -1279,7 +1311,8 @@ test('review notes do not exclude reviewed tests but technical problems and draf
   const ticket = pilot.bug
   const items = [1,2,3].map(n => ({...pilot,id:`TC-MIX-00${n}`,revision:String(n).repeat(64),local:true,
     review:n===3?'Draft':'Reviewed',xray:'',preconditions:n===1?['Blocked: confirm model']:['Display connected']}))
-  const cases = items.map((c,i)=>({...c,problem:['','Invalid metadata','Review this test first'][i]}))
+  const cases = items.map((c,i)=>({...c,description:'Scenario: Saved scenario\n\nGIVEN ready\nWHEN used\nTHEN shown',
+    problem:['','Invalid metadata','Review this test first'][i]}))
   const view = {ticket,cases,history:[],job:{state:'idle'}}
   const posts = []
   await page.route('**/api/**',route=>{
@@ -1594,12 +1627,22 @@ test('saving never raises a false navigation error, toasts dismiss themselves, a
   assert.equal(await p.getByText('Discard edits and leave?').count(), 0)
   assert.equal(await p.locator('.edit-bar').count(), 1)
 
+  // The logo goes home through the same unsaved-edit guard.
+  const home = p.getByRole('link', {name: 'TestFlow home'})
+  await home.click()
+  await p.getByText('Discard edits and leave?').waitFor()
+  await click('Keep editing')
+  assert.equal(await p.locator('.edit-bar').count(), 1)
+
   // Choosing Discard completes the navigation the user originally asked for.
   await p.evaluate(() => {location.hash = '#ACTMG2-5466'})
   await p.getByText('Discard edits and leave?').waitFor()
   await click('Discard')
   await p.locator('.ticket-tabs').waitFor()
   assert.equal(await p.locator('.edit-bar').count(), 0)
+  await home.click()
+  await p.locator('.ticket-tabs').waitFor({state: 'detached'})
+  assert.equal(await p.evaluate(() => location.hash), '')
   assert.deepEqual(errors, [])
 })
 
@@ -1672,4 +1715,93 @@ test('sprint keeps position and review advances only on successful review, never
   assert.equal(await p.getByLabel('Ticket type').inputValue(), 'stories')
   assert.equal(await row.evaluate(el => document.activeElement === el), true)
   assert.equal(await p.evaluate(() => scrollY), y)
+})
+
+test('attach, remove and submit screenshots when refining and generating', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({viewport: {width: 1440, height: 900}})
+  p.setDefaultTimeout(4500)
+  const saved = {...pilot, revision: 'a'.repeat(64), local: true, review: 'Draft', xray: ''}
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const plans = [], calls = [], removed = [], errors = []
+  let uploads = 0
+  let release
+  p.on('pageerror', err => errors.push(err.message))
+  await p.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/attachments') {
+      const id = String(++uploads).repeat(64) + '.png'
+      if (uploads === 1) await new Promise(resolve => {release = resolve})
+      return route.fulfill({json: {id}})
+    }
+    if (path.startsWith('/api/attachments/')) {
+      if (request.method() === 'DELETE') removed.push(path.split('/').pop())
+      return route.fulfill({body: png, contentType: 'image/png'})
+    }
+    if (path.startsWith('/api/authoring/plan/')) {
+      plans.push(request.postDataJSON())
+      return route.fulfill({json: {id: 'b'.repeat(64), research: false, reason: ''}})
+    }
+    if (path.startsWith('/api/analyze/ACTMG2')) {
+      calls.push(request.postDataJSON())
+      return route.fulfill({status: 409, json: {detail: 'Devin could not view an attached image.'}})
+    }
+    const json = {
+      '/api/repairs': [], '/api/cases': {items: [saved], skipped: []}, '/api/models': {items: []},
+      '/api/sprint': {items: [], stale: true}, '/api/connections': {servers: [], checks: {}, previous: []},
+      '/api/analyze/status': {state: 'idle'},
+    }[path] ?? {cached: false}
+    return route.fulfill({json})
+  })
+  const paste = (label, text) => p.getByLabel(label).evaluate((el, {text, bytes}) => {
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array(bytes)], 'image.png', {type: 'image/png'}))
+    if (text) data.setData('text/plain', text)
+    return el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}))
+  }, {text, bytes: [...png]})
+  const url = process.env.TESTFLOW_URL || 'http://127.0.0.1:8765'
+  await p.goto(`${url}/#${pilot.bug}/${pilot.id}`)
+  await p.getByRole('button', {name: 'Refine with AI', exact: true}).click()
+  const notes = 'Refinement instructions'
+  const send = p.getByRole('button', {name: 'Refine test', exact: true})
+  await p.getByLabel(notes).fill('Use the labels shown')
+  await p.waitForFunction(() => [...document.querySelectorAll('.authoring .primary')].some(b => !b.disabled))
+  assert.equal(await paste(notes, 'copied cells'), true)
+  assert.equal(uploads, 0)
+  assert.equal(await paste(notes), false)
+  await p.getByText('Attaching image...').waitFor()
+  assert.equal(await send.isDisabled(), true)
+  release()
+  await p.getByAltText('Attached image 1').waitFor()
+  const picker = p.locator('.authoring input[type=file]')
+  assert.equal(await picker.isVisible(), false)
+  await picker.setInputFiles({name: 'phone.heic', mimeType: 'image/heic', buffer: png})
+  await p.getByText('Use a PNG, JPEG or WebP image.').waitFor()
+  await picker.setInputFiles(Array.from({length: 4}, (_, i) => ({name: `${i}.png`, mimeType: 'image/png', buffer: png})))
+  await p.getByText(/Attach up to 4 images/).waitFor()
+  await p.getByAltText('Attached image 4').waitFor()
+  assert.equal(await p.getByRole('button', {name: 'Add images'}).isDisabled(), true)
+  for (const width of [390, 1440]) {
+    await p.setViewportSize({width, height: 900})
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}`)
+  }
+  for (let i = 0; i < 3; i++) await p.getByRole('button', {name: 'Remove image 2'}).click()
+  await p.waitForFunction(() => document.activeElement?.textContent === 'Add images')
+  assert.equal(removed.length, 3)
+  const kept = ['1'.repeat(64) + '.png']
+  await send.click()
+  await p.getByText('Analysis failed for ' + pilot.bug).waitFor()
+  assert.deepEqual(calls[0].images, kept)
+  assert.deepEqual(plans.at(-1).images, kept)
+  await p.getByAltText('Attached image 1').waitFor()
+
+  await p.goto(`${url}/#ACTMG2-42`)
+  await paste('Generation instructions (optional)')
+  await p.getByAltText('Attached image 1').waitFor()
+  await p.getByRole('button', {name: 'Generate test cases', exact: true}).click()
+  await p.waitForFunction(() => document.querySelector('.analysis-bar'))
+  assert.equal(calls[1].images.length, 1)
+  assert.deepEqual(errors, [])
 })

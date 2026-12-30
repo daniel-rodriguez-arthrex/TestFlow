@@ -1,0 +1,28 @@
+{
+  "remote": "git@ssh.bitbucket.org:arthrexact/{name}.git",
+  "projects": {
+    "ACTMG2": {
+      "title": "Matrix Gen 2",
+      "repositories": [
+        {"name": "matrix-api-linux", "role": "product"},
+        {"name": "matrix-app-linux", "role": "product"},
+        {"name": "matrix-admin-app", "role": "product"},
+        {"name": "matrix-api", "role": "legacy"},
+        {"name": "sqa-automation-vip-api", "role": "automation"}
+      ]
+    },
+    "ACTWALL": {
+      "title": "WALL",
+      "repositories": [
+        {"name": "sqa-automation-wall-api", "role": "automation"}
+      ]
+    },
+    "ACTORC": {
+      "title": "OR Command",
+      "repositories": [
+        {"name": "or-command", "role": "product"},
+        {"name": "sqa-automation-orcommand", "role": "automation"}
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react'
 import {Check, CircleAlert, ExternalLink, RefreshCw} from 'lucide-react'
+import {BddLines, StepList} from './ProposalDiff'
 import {Step, Test, jira, publishSelection} from '../types'
 
 type Case = {
@@ -67,6 +68,31 @@ export function useReadiness(ticket: string, items: Test[], refresh: () => void)
     : data?.job.state === 'error' ? data.job.error || 'Publishing stopped.'
     : data?.history.some(r => r.state === 'failed') ? 'Some tests were not submitted.' : ''
   return {message, previews: failed || issue || running || data?.job.state === 'busy' ? [] : data?.cases ?? []}
+}
+
+function ExportPreview({item}: {item: Case}) {
+  const [intro, ...rest] = item.description.split('\n\n')
+  const scenario = intro.replace(/^Scenario:\s*/, '')
+  const bdd = rest.join('\n').split('\n')
+  return <div className="diff export-preview">
+    <dl>{Object.entries({
+      Priority: item.priority, 'Test type': item.type, 'Fix version': item.version, Component: item.component, Label: item.label,
+    }).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value || 'None'}</dd></div>)}</dl>
+    <section className="diff-field">
+      <div className="diff-head"><h3>Description</h3></div>
+      <p className="export-scenario"><strong>Scenario:</strong> {scenario}</p>
+      <BddLines lines={bdd} />
+    </section>
+    <section className="diff-field">
+      <div className="diff-head"><h3>Steps</h3><span>{item.steps.length}</span></div>
+      <StepList steps={item.steps} />
+    </section>
+    {item.preconditions.length > 0 && <section className="export-local">
+      <h3>Not sent to Jira</h3>
+      <p>These preconditions stay in TestFlow.</p>
+      <ul>{item.preconditions.map(text => <li key={text}>{text}</li>)}</ul>
+    </section>}
+  </div>
 }
 
 export function Publish({ticket, only, saved, autoCheck, onBack, onOpen, onChanged}: {
@@ -249,17 +275,7 @@ export function Publish({ticket, only, saved, autoCheck, onBack, onOpen, onChang
           <button onClick={() => onOpen(c.id)}>Open test</button>
         </div> : <details>
           <summary>What Jira will receive · {c.steps.length} steps</summary>
-          <dl>{Object.entries({
-            Priority: c.priority, 'Test type': c.type, 'Fix version': c.version, Component: c.component, Label: c.label,
-          }).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-          <p>{c.description}</p>
-          <ol>{c.steps.map(([action, data, expected], i) => <li key={i}>
-            {action}
-            {data && <span className="publish-detail">Data: {data}</span>}
-            <span className="publish-detail">Expected: {expected}</span>
-          </li>)}</ol>
-          <p>Local preconditions (not sent to Jira)</p>
-          <ul>{c.preconditions.map(x => <li key={x}>{x}</li>)}</ul>
+          <ExportPreview item={c} />
         </details>}
         {!c.problem && (job.matches?.[c.id] ?? []).map(m => <div className="publish-match" key={m.key}>
           <span>

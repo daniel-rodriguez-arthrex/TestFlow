@@ -13,12 +13,27 @@ export function stepOrigins(before: Step[], after: Step[]) {
   })
 }
 
+export type RepositoryRow = {
+  name: string
+  role: 'product' | 'legacy' | 'automation'
+  state: 'ready' | 'stale' | 'missing' | 'failed' | 'updating'
+  problem: string
+  updatedAt: number | null
+}
+
+export type RepositoryStatus = {
+  running: boolean
+  cacheDir: string
+  projects: {key: string; title: string; used: boolean; repositories: RepositoryRow[]}[]
+}
+
 export type AnalysisEvidence = {
   requirements: string
   criteria: string
   comments: string
   existingTests: string
   bitbucket: string
+  localGit?: string
   application: string
   pullRequests: {url: string; review: string; commit?: string}[]
 }
@@ -142,7 +157,11 @@ export type DeliveryPlan = {
   manifest: {available: number; included: number; omitted: string[]; partial: string[]}
 }
 
+/** viewed is null when Devin's log could not be read. */
+export type ImageReport = {attached: number; viewed: number | null}
+
 export type AnalysisResult = {
+  images?: ImageReport
   runId?: string
   unfinished?: string[]
   plan?: DeliveryPlan
@@ -502,14 +521,20 @@ export function formatTokens(n: number): string {
   return String(n)
 }
 
+// Cached input is billed far below new input, so lead with new tokens rather than a combined total.
+export function formatTokenUsage(r?: RunReceipt | null): string {
+  if (!r || r.totalTokens <= 0) return ''
+  const cached = Math.min(r.cachedTokens, r.totalTokens)
+  if (cached <= 0) return `${formatTokens(r.totalTokens)} tokens`
+  return `${formatTokens(r.totalTokens - cached)} new + ${formatTokens(cached)} cached tokens`
+}
+
 export function formatReceipt(r?: RunReceipt | null): string {
   if (!r) return ''
   const parts: string[] = []
   if (r.durationSec > 0) parts.push(`${Math.round(r.durationSec)}s`)
-  if (r.totalTokens > 0) {
-    const cached = r.cachedTokens > 0 ? ` (${formatTokens(r.cachedTokens)} cached)` : ''
-    parts.push(`${formatTokens(r.totalTokens)} tokens${cached}`)
-  }
+  const usage = formatTokenUsage(r)
+  if (usage) parts.push(usage)
   if (r.model) parts.push(r.model)
   if (r.attempts > 1) parts.push(`${r.attempts} attempts`)
   if (r.unknown) parts.push(`Partial total: ${r.unknown} missing receipts`)

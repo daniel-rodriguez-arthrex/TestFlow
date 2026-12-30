@@ -29,7 +29,7 @@ class DeliveryTests(unittest.TestCase):
                           "references": {"workflow": ["Settings"], "controls": {str(i+1): control}}}
                  for i in range(50)}
         context = {"cases": cases, "standardsAndCandidates":{"references":["Source evidence"]}}
-        prompts, plan = delivery.plan("instructions", context, "suffix", True, "model")
+        prompts, plan, _ = delivery.plan("instructions", context, "suffix", True, "model")
         self.assertEqual(plan["requests"], 5)
         self.assertGreater(plan["savedChars"], 0)
         restored = {}
@@ -45,6 +45,27 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(list(restored), list(cases))
         with self.assertRaises(ValueError):
             delivery.plan("x"*50000, context, "", True, "")
+
+    def test_shared_steps_returned_as_ids_are_restored_or_flagged(self):
+        row = ["Open Settings", "Use the device under test", "Exit Kiosk Mode appears alongside the other settings"]
+        cases = {str(i): {"steps": [row, ["Open", str(i), "Visible"]], "references": {}} for i in range(12)}
+        _, plan, definitions = delivery.plan("x", {"cases": cases, "standardsAndCandidates": {}}, "", True, "")
+        self.assertEqual(len(definitions), plan["requests"])
+        name = next(iter(definitions[0]))
+        for returned in (name, f" {name} ", [name], [name, "", ""]):
+            for response in ({"1": {"steps": [returned, ["A", "", "B"]]}}, [{"steps": [returned, ["A", "", "B"]]}],
+                             {"proposals": [{"steps": [returned, ["A", "", "B"]]}]}):
+                restored = delivery.restore(response, definitions[0])
+                rows = restored if isinstance(restored, list) else restored.get("proposals") or [restored["1"]]
+                self.assertEqual(rows[0]["steps"], [row, ["A", "", "B"]])
+                self.assertFalse(delivery.unresolved(rows[0]["steps"]))
+        for returned in ("@step99", [name, "Other data", "Other result"]):
+            kept = delivery.restore({"1": {"steps": [returned]}}, definitions[0])["1"]["steps"]
+            self.assertEqual(kept, [returned])
+            self.assertTrue(delivery.unresolved(kept))
+        self.assertFalse(delivery.unresolved([["Email qa@step1.example", "", "Sent"]]))
+        for odd in (None, "text", {"blocked": "jira"}, {"1": {"steps": None}}, {"1": "bad"}):
+            self.assertEqual(delivery.restore(odd, definitions[0]), odd)
 
     def test_read_only_evidence_never_returns_superseded_or_excluded_content(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

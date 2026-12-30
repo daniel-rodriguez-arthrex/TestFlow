@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react'
 import {CircleAlert, CircleCheck, CircleDashed, RefreshCw} from 'lucide-react'
-import {ConnectionSettings, Connector} from '../types'
+import {ConnectionSettings, Connector, RepositoryStatus} from '../types'
 
 const services = [
   ['getJiraIssue', 'Jira', 'Active sprint queue, ticket analysis, acceptance criteria and linked test checks'],
@@ -9,8 +9,8 @@ const services = [
 ]
 
 function Status({label}: {label: string}) {
-  const ready = ['Signed in', 'Connected', 'Tool available'].includes(label)
-  const neutral = ['Disabled', 'Not checked', 'Inconclusive'].includes(label)
+  const ready = ['Signed in', 'Connected', 'Tool available', 'Ready'].includes(label)
+  const neutral = ['Disabled', 'Not checked', 'Inconclusive', 'Not set up', 'Updating', 'Not used yet'].includes(label)
   const Icon = ready ? CircleCheck : neutral ? CircleDashed : CircleAlert
   return (
     <span className={`connection-state ${ready ? 'ready' : neutral ? 'neutral' : 'attention'}`}>
@@ -40,6 +40,110 @@ function describe(s: Connector, settings: ConnectionSettings) {
     default:
       return 'Not checked'
   }
+}
+
+const repositoryProblems: Record<string, string> = {
+  access: 'Needs Bitbucket access. Add an SSH key to your Bitbucket account, then update again.',
+  missing: 'Not found on Bitbucket. Ask the team to correct the repository list.',
+  network: 'Bitbucket could not be reached. Check your network or VPN, then update again.',
+  failed: 'Update failed. Try again.',
+}
+const repositoryStates: Record<string, string> = {
+  ready: 'Ready', stale: 'Out of date', missing: 'Not set up', failed: 'Not available', updating: 'Updating',
+}
+const roles: Record<string, string> = {product: 'Product code', legacy: 'Legacy code', automation: 'Test automation'}
+
+function CodeRepositories() {
+  const [status, setStatus] = useState<RepositoryStatus>()
+  const [message, report] = useState('')
+
+  async function load() {
+    try {
+      const r = await fetch('/api/repositories')
+      const data = await r.json()
+      if (r.ok && Array.isArray(data.projects)) setStatus(data)
+    } catch {
+      report('Could not read repository status. Check the local server.')
+    }
+  }
+
+  async function update() {
+    report('')
+    try {
+      const r = await fetch('/api/repositories/sync', {method: 'POST'})
+      const data = await r.json()
+      if (!r.ok) return report(data.detail ?? 'Could not start the update.')
+      setStatus(data)
+    } catch {
+      report('Could not reach TestFlow. Check the local server.')
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [])
+
+  useEffect(() => {
+    if (!status?.running) return
+    const timer = setTimeout(load, 2000)
+    return () => clearTimeout(timer)
+  }, [status])
+
+  if (!status) return message ? <p role="status">{message}</p> : null
+  const rows = status.projects.filter(p => p.used).flatMap(p => p.repositories)
+  const ready = rows.filter(r => r.state === 'ready').length
+  const attention = rows.filter(r => r.state === 'failed' || r.state === 'stale')
+  const started = rows.some(r => r.state !== 'missing')
+  const label = status.running ? 'Updating' : !started ? 'Not set up' : attention.length ? 'Needs attention' : 'Ready'
+
+  return (
+    <div className="connector">
+      <div className="row">
+        <h3>Code repositories</h3>
+        <Status label={label} />
+      </div>
+      <p>
+        Merged pull requests for drafting and gap checks. TestFlow keeps read-only copies and updates them before live
+        research. It never changes your folders or uploads code.
+      </p>
+      <p role="status">
+        {status.running
+          ? `Updating ${rows.find(r => r.state === 'updating')?.name ?? 'repositories'}… ${ready} of ${rows.length} ready.`
+          : message || `${ready} of ${rows.length} ready.`}
+      </p>
+      {attention.map(r => (
+        <p key={r.name}>
+          <strong>{r.name}:</strong> {repositoryProblems[r.problem] ?? repositoryProblems.failed}
+          {r.state === 'stale' && ' The existing copy is still used.'}
+        </p>
+      ))}
+      {!started && (
+        <p>First setup can take a few minutes. It copies existing clones next to TestFlow when available and needs
+          Bitbucket SSH access.</p>
+      )}
+      <button className={started ? 'outline' : 'primary'} disabled={status.running} onClick={update}>
+        <RefreshCw className={status.running ? 'spin' : ''} />
+        {status.running ? 'Updating…' : started ? 'Update now' : 'Set up code access'}
+      </button>
+      <details>
+        <summary>Repositories by project</summary>
+        {status.projects.map(project => (
+          <div className="server" key={project.key}>
+            <strong>{project.title} ({project.key})</strong>
+            {!project.used && <p>Not used yet. TestFlow researches ACTMG2 tickets only.</p>}
+            {project.repositories.map(r => (
+              <p key={r.name}>
+                {r.name} · {roles[r.role]}
+                {project.used && ` · ${repositoryStates[r.state]}`}
+                {project.used && r.updatedAt ? ` · updated ${new Date(r.updatedAt * 1000).toLocaleString()}` : ''}
+              </p>
+            ))}
+          </div>
+        ))}
+        <p>Stored in {status.cacheDir}. The repository list is maintained in testflow/repositories.json.</p>
+      </details>
+    </div>
+  )
 }
 
 export function Connections({onStatusChange}: {onStatusChange?: (s?: ConnectionSettings) => void}) {
@@ -212,6 +316,7 @@ export function Connections({onStatusChange}: {onStatusChange?: (s?: ConnectionS
           </p>
         </>
       )}
+      <CodeRepositories />
     </>
   )
 }

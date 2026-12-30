@@ -33,6 +33,12 @@ class DashboardTests(unittest.TestCase):
         self.enterContext(patch.object(app, "active_analysis", {"proc": None, "cancelled": False}))
         self.cache = app.DATA / ".cache" / "sprint.json"
 
+    def test_history_database_stays_outside_the_repository(self):
+        # The path depends on where the source lives. A wrong match silently starts an empty history.
+        with patch.dict(app.os.environ, LOCALAPPDATA=str(app.DATA)):
+            self.assertEqual(app.activity.database_path(Path(app.__file__).resolve().parents[1] / "data"),
+                             app.DATA / "TestFlow" / "authoring.db")
+
     @patch("app.ask_devin")
     def test_incremental_sprint_refresh(self, ask):
         stamp = "2026-12-28T13:12:11.000+0000"
@@ -354,6 +360,7 @@ class DashboardTests(unittest.TestCase):
             (make_proc(exc=subprocess.TimeoutExpired("devin", 1)), 504),
             (make_proc(b"", b"private", 1), 502),
             (make_proc(b"", b"Refusing to run in an untrusted workspace: private", 1), 403),
+            (make_proc(b"", b"Error: Agent error: You've reached your monthly usage limit.", 1), 429),
             (json_proc(dict(draft, bug="ACTMG2-1")), 502),
             (json_proc(self.case), 502),
             (json_proc({"blocked":"bitbucket"}), 409),
@@ -929,6 +936,124 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(plan()["research"])
         self.assertEqual(ask.call_count,2)
 
+    def attach(self, data=b"\x89PNG\r\n\x1a\nfixture"):
+        return self.client.post("/api/attachments", headers=ORIGIN, content=data)
+
+    def test_attachment_validation_and_cleanup(self):
+        self.assertEqual(self.client.post("/api/attachments", content=b"\x89PNG\r\n\x1a\n").status_code, 403)
+        for data in (b"", b"GIF89a", b"<svg onload=alert(1)>", b"RIFF1234WAVE"):
+            self.assertEqual(self.attach(data).status_code, 415)
+        with patch.object(app.attachments, "MAX_BYTES", 20):
+            self.assertEqual(self.attach(b"\xff\xd8\xff" + b"x" * 20).status_code, 413)
+        self.assertFalse(app.attachment_folder().exists())
+        for data, kind in [(b"\x89PNG\r\n\x1a\n1", "image/png"), (b"\xff\xd8\xff1", "image/jpeg"),
+                           (b"RIFF1234WEBP", "image/webp")]:
+            name = self.attach(data).json()["id"]
+            shown = self.client.get("/api/attachments/" + name)
+            self.assertEqual((shown.content, shown.headers["content-type"]), (data, kind))
+        self.assertEqual(self.client.get("/api/attachments/..%5Csprint.json").status_code, 422)
+        self.assertEqual(self.client.delete("/api/attachments/" + name).status_code, 403)
+        self.assertEqual(self.client.delete("/api/attachments/" + name, headers=ORIGIN).status_code, 200)
+        self.assertEqual(self.client.get("/api/attachments/" + name).status_code, 404)
+        self.assertEqual(len(list(app.attachment_folder().iterdir())), 2)
+        for path in app.attachment_folder().iterdir():
+            app.os.utime(path, (1, 1))
+        recent = self.attach().json()["id"]
+        self.assertEqual([x.name for x in app.attachment_folder().iterdir()], [recent])
+
+    @patch("app.ask_devin")
+    def test_refinement_images_bind_to_the_plan_and_fail_visibly(self, ask):
+        case = self.client.post("/api/cases", headers=ORIGIN, json=dict(self.case, xray="")).json()
+        image = self.attach().json()["id"]
+        opts = dict(mode="refine", researchMode="saved", targets={case["id"]: case["revision"]},
+                    expectations="Match the labels in the screenshot")
+
+        def plan(**changes):
+            return self.client.post("/api/authoring/plan/" + case["bug"], headers=ORIGIN, json=opts | changes)
+        plain = plan().json()["id"]
+        approved = opts | {"images": [image], "approvedPlan": plan(images=[image]).json()["id"]}
+        self.assertNotEqual(plain, approved["approvedPlan"])
+        self.assertEqual(self.analyze(payload=approved | {"approvedPlan": plain}).status_code, 409)
+        self.assertEqual(plan(images=[image] * 5).status_code, 422)
+        self.assertEqual(plan(images=["../../app.py"]).status_code, 422)
+        ask.assert_not_called()
+
+        ask.return_value = {case["id"]: {"notes": ["Label from tester image"]}}
+        self.assertEqual(self.analyze(payload=approved).json()["proposals"][0]["notes"], ["Label from tester image"])
+        self.assertIn((app.attachment_folder() / image).resolve().as_posix(), ask.call_args.args[0])
+        for payload in (approved, approved | {"batch": True, "approvedPlan": plan(images=[image], batch=True).json()["id"]}):
+            ask.return_value = {"blocked": "image"}
+            response = self.analyze(payload=payload)
+            self.assertEqual(response.status_code, 409)
+            self.assertIn("could not view", response.json()["detail"])
+
+        calls = ask.call_count
+        self.client.delete("/api/attachments/" + image, headers=ORIGIN)
+        self.assertIn("attach it again", plan(images=[image]).json()["detail"])
+        self.assertEqual(self.analyze(payload=approved).status_code, 409)
+        self.assertEqual(ask.call_count, calls)
+
+    @patch("app.ask_devin")
+    def test_generation_modes_receive_images(self, ask):
+        image = self.attach().json()["id"]
+        path = (app.attachment_folder() / image).resolve().as_posix()
+        for mode in ("draft", "outline", "questions"):
+            for blocked in ({"blocked": "image"}, {"result": {"blocked": "image"}, "evidence": {}}):
+                ask.return_value = blocked
+                response = self.analyze(payload={"mode": mode, "images": [image]})
+                self.assertIn("could not view", response.json()["detail"])
+                self.assertIn(path, ask.call_args.args[0])
+        key = self.case["bug"]
+        app.atomic_save(app.DATA / ".cache" / "tickets" / f"{key}.json", app.TicketPreview(
+            key=key, issueType="Story", title="Saved title", description="Saved behavior", fetchedAt=app.time.time(),
+            criteria=self.case["context"]["criteria"]))
+        ask.return_value = [dict(self.case, xray="")]
+        self.assertEqual(self.analyze(payload={"researchMode": "saved", "images": [image]}).status_code, 200)
+        self.assertIn(path, ask.call_args.args[0])
+
+    @patch("app.ask_devin")
+    def test_batch_restores_shared_steps_and_isolates_unknown_ones(self, ask):
+        long = ["Disconnect the test system from the network", "", "The system shows no internet connectivity anywhere"]
+        cases = [self.client.post("/api/cases", headers=ORIGIN, json=dict(
+            self.case, id=f"TC-REF-{n}", xray="", summary=f"Offline - Outcome {n}", steps=[long, ["Open", str(n), "Visible"]],
+            controls={}, stepCriteria={})).json() for n in range(3)]
+        ask.return_value = {"TC-REF-0": {"steps": ["@step0", ["Reconnect", "", "Online"]]},
+                            "TC-REF-1": {"steps": ["@step9"]}, "TC-REF-2": {"steps": [["@step0", "New data", "New result"]]}}
+        result = self.analyze(payload=dict(mode="refine", batch=True, expectations="Add recovery",
+                                           targets={c["id"]: c["revision"] for c in cases})).json()
+        self.assertIn('"@step0"', ask.call_args.args[0])
+        self.assertEqual([p["id"] for p in result["proposals"]], ["TC-REF-0"])
+        self.assertEqual(result["proposals"][0]["steps"], [long, ["Reconnect", "", "Online"]])
+        self.assertEqual(set(result["issues"]), {"TC-REF-1", "TC-REF-2"})
+        self.assertIn("could not be restored", result["issues"]["TC-REF-1"])
+
+    @patch("app.signed_in", return_value=True)
+    @patch("app.devin_path", return_value="fake")
+    @patch("app.subprocess.Popen")
+    def test_result_reports_images_devin_actually_viewed(self, make, *_):
+        case = self.client.post("/api/cases", headers=ORIGIN, json=dict(self.case, xray="")).json()
+        names = [self.attach(b"\x89PNG\r\n\x1a\n" + bytes([n])).json()["id"] for n in range(2)]
+        ok = "[Image 1]\nOriginal image: 400x200 px. Sent: 400x200 px."
+        def log(*contents):
+            return {"session_id": "s", "steps": [{"message": "no tools"}, {
+                "tool_calls": [{"tool_call_id": str(i), "function_name": "read",
+                                "arguments": {"file_path": "C:\\work\\" + names[i]}} for i in range(len(contents))],
+                "observation": {"results": [{"source_call_id": str(i), "content": c} for i, c in enumerate(contents)]}}]}
+        body = dict(mode="refine", batch=True, targets={case["id"]: case["revision"]}, expectations="Match", images=names)
+        for export, viewed in [(log(ok, ok), 2), (log(ok, "File has an image extension but no valid image data"), 1),
+                               (log(), 0), (None, None), ({"session_id": "s"}, None)]:
+            def start(args, export=export, **_):
+                if export is not None:
+                    Path(args[args.index("--export") + 1]).write_text(json.dumps(export), encoding="utf-8")
+                return make.return_value
+            make.side_effect = start
+            make.return_value.returncode = 0
+            make.return_value.communicate.return_value = (json.dumps({case["id"]: {"notes": ["New"]}}).encode(), b"")
+            result = self.analyze(payload=body).json()
+            self.assertEqual(result["images"], {"attached": 2, "viewed": viewed})
+            self.assertEqual(app.execution(result["runId"])["preview"]["images"], result["images"])
+        self.assertNotIn("images", self.analyze(payload=body | {"images": []}).json())
+
     @patch("app.ask_devin")
     def test_saved_only_generation_requires_local_snapshot(self, ask):
         opts={"researchMode":"saved"}
@@ -953,6 +1078,9 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(response.json()["items"][0]["context"]["criteria"], [])
         ask.assert_called_once()
         self.assertNotIn("fetch-jira-story", ask.call_args.args[0])
+        prompt = ask.call_args.args[0]
+        self.assertIn('cloudId "arthrex.atlassian.net"', prompt)
+        self.assertIn('fields ["summary","issuetype","status"]', prompt)
         ask.return_value = {"blocked":"context"}
         blocked = self.analyze("ACTMG2-51", {"expectations":"Check the settings page"})
         self.assertEqual(blocked.status_code, 409)

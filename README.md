@@ -56,6 +56,15 @@ Never paste credentials, patient data or sensitive research into TestFlow.
    as written. A `Blocked:` prerequisite is an advisory note, not an automatic publishing veto.
    Review never creates Jira issues.
 
+### Add screenshots to an AI request
+
+Paste, drop or choose **Add images** beside any AI instruction box: generation, test plans, coverage
+checks and refinement. Attach up to 4 PNG, JPEG or WebP images, 10 MB each, and say what Devin should
+use them for. Refinement still needs a written instruction. Images are sent to Devin when you submit and
+add tokens beyond the estimate. Remove patient or personal data first. A screenshot shows one moment
+on one build; it does not confirm expected behavior. If Devin cannot view an image, the request stops
+without changing tests.
+
 ### Research and cost
 
 | Mode | What happens when you submit |

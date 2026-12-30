@@ -1,10 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {X} from 'lucide-react'
+import {ImageField, ImageStatus, useImages} from './Attachments'
+import {DiffView, Field, ProposedTest, changeSummary, fields} from './ProposalDiff'
 import {ExecutionReview} from './ExecutionReview'
 import {AnalysisResult, AnalysisStatus, DeliveryPlan, ModelOption, Test, keyOf, statusOf, stepOrigins, validateDraft} from '../types'
 
-const fields = ['summary', 'scenario', 'bdd', 'preconditions', 'steps', 'notes'] as const
-type Field = typeof fields[number]
 type Revision = {saved: number; item: Test}
 type Totals = {runs: number; tokens: number; unknown: number}
 type Usage = {session: Totals; today: Totals; recent: {
@@ -21,6 +21,7 @@ export type ProposalRequest = {
   expectations: string
   previous: string
   model: string
+  images?: string[]
 }
 
 function useLocal<T>(url: string, every = 0) {
@@ -103,12 +104,6 @@ export function Activity({open, recover}: {open: (run: SavedRun, resume: boolean
   </>
 }
 
-function display(value: Test[Field]) {
-  if (typeof value === 'string') return value
-  return value.map((row, i) => Array.isArray(row)
-    ? `${i+1}. ${row[0]}\nData: ${row[1] || '—'}\nExpected: ${row[2]}` : row).join('\n')
-}
-
 function changedFields(before: Test, after: Test) {
   return fields.filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
 }
@@ -147,15 +142,10 @@ export function ChangeSet({before, after, apply}: {before: Test; after: Test; ap
     <h3>{before.id} · {changed.length} changed {changed.length === 1 ? 'field' : 'fields'}</h3>
     <ExecutionReview item={refined(before, after, selected)} />
     {selected.includes('steps') && <LinkChanges before={before} after={after} />}
-    {changed.map(name => <div key={name}>
-      <label className="criterion-focus"><input type="checkbox" checked={selected.includes(name)}
+    <DiffView before={before} after={after} changed={changed} excluded={changed.filter(k => !selected.includes(k))}
+      heading={name => <label className="criterion-focus"><input type="checkbox" checked={selected.includes(name)}
         onChange={e => setSelected(e.target.checked ? [...selected, name] : selected.filter(k => k !== name))} />
-        Include {name === 'bdd' ? 'BDD' : name}</label>
-      <div className="proposal-diff">
-        <div><strong>Before</strong><p>{display(before[name])}</p></div>
-        <div><strong>Proposed</strong><p>{display(after[name])}</p></div>
-      </div>
-    </div>)}
+        Include {name === 'bdd' ? 'BDD' : name}</label>} />
     <button className="primary" disabled={!selected.length} onClick={accept}>Apply selected changes to editor</button>
   </section>
 }
@@ -245,21 +235,24 @@ export function GapPlanner({suite, model, run, cancel}: {
 }) {
   const [mode, change] = useState<ResearchMode>('automatic')
   const [focus, write] = useState('')
-  const request: ProposalRequest = {mode:'gaps', researchMode:mode, model, expectations:focus.trim(),
+  const images = useImages()
+  const request: ProposalRequest = {mode:'gaps', researchMode:mode, model, expectations:focus.trim(), images:images.ids,
     targets:Object.fromEntries(suite.map(c => [c.id,c.revision!])), steps:[], previous:''}
   const estimate = usePlan(suite[0].bug,JSON.stringify(request))
   const plan = estimate?.plan
   return <section className="authoring">
     <h2>Check coverage across {suite.length} saved {suite.length === 1 ? 'test' : 'tests'}</h2>
-    <label>Focus (optional)
-      <textarea rows={2} maxLength={2000} value={focus} onChange={e => write(e.target.value)}
-        placeholder="For example, missing thumbnails or interrupted loading"/>
-    </label>
+    <ImageField images={images}>
+      <label>Focus (optional)
+        <textarea rows={2} maxLength={2000} value={focus} onChange={e => write(e.target.value)}
+          placeholder="For example, missing thumbnails or interrupted loading"/>
+      </label>
+    </ImageField>
     <ResearchModes mode={mode} change={change} disabled={false} plan={plan}/>
     {plan ? <PlanDetails plan={plan}/> : <p role="status">{estimate?.error || 'Checking local evidence...'}</p>}
     <div className="row actions">
       <button className="outline" onClick={cancel}>Cancel</button>
-      <button className="primary push" disabled={!plan} onClick={() => plan &&
+      <button className="primary push" disabled={!plan || images.uploading} onClick={() => plan &&
         run({...request, research:plan.research, approvedPlan:plan.id})}>Assess coverage with AI</button>
     </div>
   </section>
@@ -320,19 +313,21 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
   const selected = suite.filter(c => c.revision && statusOf(c) !== 'Imported')
   const blockers = selected.flatMap(c => c.preconditions.filter(s => /^blocked:/i.test(s)))
   const [text, write] = useState(seed?.expectations ?? '')
+  const images = useImages(seed?.images)
   const [investigate, setInvestigate] = useState(false)
   const [again, setAgain] = useState(false)
   const [chosen, choose] = useState(seed?.model ?? model)
   const [mode, setMode] = useState(() => initialMode(seed))
   const [skip, omit] = useState<string[]>([])
   const [edits, edit] = useState<Record<string, string>>({})
+  const [open, setOpen] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
   const [message, report] = useState<{text: string; failed: boolean}>()
   const running = analysis.state === 'running'
   const result = !again && analysis.result?.batch ? analysis.result : null
   const ticket = selected[0]?.bug
   const instructions = [investigate && 'Investigate blocked prerequisites using evidence. Keep unresolved items explicitly marked Blocked: and do not guess.',text.trim()].filter(Boolean).join('\n')
-  const request: ProposalRequest = {batch: true, mode: 'refine', researchMode:mode, model: chosen, expectations: instructions,
+  const request: ProposalRequest = {batch: true, mode: 'refine', researchMode:mode, model: chosen, expectations: instructions, images: images.ids,
     steps: [], previous: '', targets: Object.fromEntries(selected.map(c => [c.id, c.revision!]))}
   const payload = !ticket || !instructions || instructions.length > 2000 || running || result ? '' : JSON.stringify(request)
   const estimate = usePlan(ticket,payload)
@@ -375,7 +370,7 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
     {message && <p role={message.failed ? 'alert' : 'status'} className={message.failed ? '' : 'notice tone-success'}>{message.text}</p>}
     {result ? <>
       {result.recovered && <p role="status">Recovered locally. No new AI request was made.</p>}
-      {result.plan && <PlanDetails plan={result.plan} />}
+      <ImageStatus report={result.images} />
       {result.recoveryWarning && <p role="alert">{result.recoveryWarning}</p>}
       <p>Ready to save: {accepted.length} of {Object.keys(result.targets ?? {}).length} selected tests.
         {' '}Unchanged or outdated suggestions are skipped.</p>
@@ -388,37 +383,43 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
           c => [c.before.id, compactBDD(c.original.bdd).join('\n')]))}))}>Merge AND lines in all suggestions</button>
       </div>}
       <details><summary>Research and control references</summary>
-        <p>{result.research ? `Bitbucket: ${result.evidence?.bitbucket ?? 'no receipt'}` : 'Saved context only.'}</p>
+        <p>{result.research ? `Bitbucket: ${result.evidence?.bitbucket ?? 'no receipt'} · Local git: ${result.evidence?.localGit ?? 'notChecked'}` : 'Saved context only.'}</p>
         {result.evidence?.pullRequests.map(pr => <p key={pr.url}>{pr.url} ({pr.review})</p>)}
         <p>{result.selectorCandidates?.length ? 'Static candidates, not verified on the device:' : 'No matching static selectors found. Device verification pending.'}</p>
         {result.selectorCandidates?.map(ref => <p key={ref}>{ref}</p>)}
       </details>
-      {changes.map(({before, after, changed, original, invalid}) => <div className="batch-change" key={before.id}>
+      {changes.map(({before, after, changed, original, invalid}, index) => <div className="batch-change" key={before.id}>
         <label className="criterion-focus"><input type="checkbox" disabled={saving || !!invalid}
           checked={!invalid && !skip.includes(before.id)} onChange={e => omit(e.target.checked
             ? skip.filter(id => id !== before.id) : [...skip, before.id])} />
-          {before.id} · {before.summary}</label>
+          <span><strong className="mono">{before.id}</strong> {before.summary}
+            <span className="batch-summary">{changeSummary(before, after, changedFields(before, after))}</span></span></label>
         <ExecutionReview item={refined(before, after, changed)} />
         <LinkChanges before={before} after={after} />
+        <details className="batch-diff" open={open[before.id] ?? index === 0}
+          onToggle={e => {
+            const shown = e.currentTarget.open
+            setOpen(old => (old[before.id] ?? index === 0) === shown ? old : {...old, [before.id]: shown})
+          }}>
+          <summary>Compare changes<span className="sr-only"> for {before.id}</span></summary>
+          <DiffView before={before} after={after} changed={changed} />
+        </details>
         {changed.includes('bdd') && <>
-          <div className="row actions">
-            <button disabled={saving} onClick={() => edit({...edits, [before.id]: original.bdd.join('\n')})}>Reset BDD to suggestion</button>
-            {compound.some(c => c.original === original) && <button disabled={saving}
+          <div className="row batch-bdd">
+            {edits[before.id] === undefined && <button className="chip-btn" disabled={saving}
+              onClick={() => edit({...edits, [before.id]: after.bdd.join('\n')})}>Edit BDD</button>}
+            {after.bdd.join('\n') !== original.bdd.join('\n') && <button className="chip-btn" disabled={saving}
+              onClick={() => edit({...edits, [before.id]: original.bdd.join('\n')})}>Reset BDD to suggestion</button>}
+            {compound.some(c => c.original === original) && <button className="chip-btn" disabled={saving}
               onClick={() => edit({...edits, [before.id]: compactBDD(original.bdd).join('\n')})}>Merge AND lines</button>}
-            <button disabled={saving} onClick={() => edit({...edits, [before.id]: after.bdd.join('\n')})}>Edit BDD</button>
           </div>
           {invalid && <p role="alert">{invalid} Other tests can still be saved.</p>}
           {(invalid || edits[before.id] !== undefined) && <textarea rows={Math.max(4, after.bdd.length)}
             aria-label={`BDD for ${before.id}`} disabled={saving} value={after.bdd.join('\n')}
             onChange={e => edit({...edits, [before.id]: e.target.value})} />}
         </>}
-        <details><summary>Compare {changed.join(', ')}</summary>
-          {changed.map(k => <div key={k} className="proposal-diff">
-            <div><strong>Before: {k}</strong><p>{display(before[k])}</p></div>
-            <div><strong>Proposed: {k}</strong><p>{display(after[k])}</p></div>
-          </div>)}
-        </details>
       </div>)}
+      {result.plan && <details><summary>AI request details</summary><PlanDetails plan={result.plan} /></details>}
       <div className="row actions">
         <button className="quiet" disabled={saving} onClick={dismiss}>Discard suggestions</button>
         <button className="outline" disabled={saving} onClick={() => setAgain(true)}>Refine again</button>
@@ -435,10 +436,12 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
           onChange={e => setInvestigate(e.target.checked)}/>Investigate unresolved prerequisites</label>
       </>}
       {instructions.length > 2000 && <p role="alert">Shorten the instructions by {instructions.length - 2000} characters.</p>}
-      <label>What should change {selected.length === 1 ? `in ${selected[0].id}` : `across ${selected.length} tests`}?
-        <textarea autoFocus rows={3} value={text} maxLength={2000} disabled={running}
-          placeholder="Clarify setup, separate actions and make each expected result observable."
-          onChange={e => write(e.target.value)} /></label>
+      <ImageField images={images} disabled={running}>
+        <label>What should change {selected.length === 1 ? `in ${selected[0].id}` : `across ${selected.length} tests`}?
+          <textarea autoFocus rows={3} value={text} maxLength={2000} disabled={running}
+            placeholder="Clarify setup, separate actions and make each expected result observable."
+            onChange={e => write(e.target.value)} /></label>
+      </ImageField>
       <ResearchModes mode={mode} change={setMode} disabled={running} plan={plan} ticket={ticket}/>
       {seed && Object.keys(seed.targets).length > 0 && <p role="status">Restored instructions and unfinished tests. Check the latest revisions before starting a new paid request.</p>}
       <p>Review the suggestions before saving. Saving changes resets those tests to Draft.</p>
@@ -450,11 +453,12 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
           <option value="">Devin default</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
-        <button className="primary push" disabled={!plan}
+        <button className="primary push" disabled={!plan || images.uploading}
           onClick={() => {
             report(undefined)
             omit([])
             edit({})
+            setOpen({})
             if (plan) {
               setAgain(false)
               run({...request, research:!!plan.research, approvedPlan: plan.id})
@@ -504,6 +508,7 @@ export function Authoring({item, suite, models, model, busy, result, run, apply,
   const [scope, setScope] = useState(seed?.mode === 'gaps' ? 'gaps' : seed?.steps.length ? 'steps' :
     seed && Object.keys(seed.targets).length > 1 ? 'suite' : 'case')
   const [text, setText] = useState(seed?.expectations ?? '')
+  const images = useImages(seed?.images)
   const [steps, setSteps] = useState<number[]>(seed?.steps ?? [])
   const [cases, selectCases] = useState(seed ? Object.keys(seed.targets) : [item.id])
   const [chosen, choose] = useState(seed?.model ?? model)
@@ -512,14 +517,14 @@ export function Authoring({item, suite, models, model, busy, result, run, apply,
   const gap = scope === 'gaps' || scope === 'new'
   const [mode, setMode] = useState(() => initialMode(seed))
   const proposals = result?.proposals
-  const locked = busy || !targets.length || targets.some(t => !t.revision) ||
+  const locked = busy || images.uploading || !targets.length || targets.some(t => !t.revision) ||
     (scope === 'steps' && !steps.length) || (scope !== 'gaps' && !text.trim())
   function buildRequest(further: boolean): ProposalRequest {
     const previous = further ? JSON.stringify(proposals?.filter(p => gap || targets.some(t => t.id === p.id)).map(p =>
       scope === 'steps' ? {id: p.id, steps: Object.fromEntries(steps.map(i => [i, p.steps[i-1]]))} :
         Object.fromEntries(['id', ...fields].map(k => [k, p[k as keyof Test]])))) : ''
     return {mode: gap ? 'gaps' : 'refine', steps: scope === 'steps' ? steps : [], model: chosen,
-      researchMode:mode,
+      researchMode:mode, images: images.ids,
       expectations: ((scope === 'new' ? 'Propose one new case. ' : '') + text).trim(),
       targets: Object.fromEntries(targets.map(t => [t.id, t.revision!])), previous}
   }
@@ -561,9 +566,11 @@ export function Authoring({item, suite, models, model, busy, result, run, apply,
       <label key={c.id} className="criterion-focus"><input type="checkbox" checked={cases.includes(c.id)}
         onChange={e => selectCases(e.target.checked ? [...cases, c.id] : cases.filter(id => id !== c.id))} />
         {c.summary}</label>)}</div>}
-    <textarea aria-label="Refinement instructions" value={text} maxLength={1950} rows={2}
-      placeholder={scope === 'new' ? 'Describe the test you want to add' : gap ? 'Optional: focus on specific outcomes' : 'Describe what you want to refine or clarify…'}
-      onChange={e => setText(e.target.value)} />
+    <ImageField images={images} disabled={busy}>
+      <textarea aria-label="Refinement instructions" value={text} maxLength={1950} rows={2}
+        placeholder={scope === 'new' ? 'Describe the test you want to add' : gap ? 'Optional: focus on specific outcomes' : 'Describe what you want to refine or clarify…'}
+        onChange={e => setText(e.target.value)} />
+    </ImageField>
     <ResearchModes mode={mode} change={setMode} disabled={busy} plan={plan} ticket={item.bug}/>
     {gap && plan?.manifest && <PlanDetails plan={plan}/>}
     {payload && !plan && <p role="status">{estimate?.payload === payload && estimate.error || 'Checking local evidence...'}</p>}
@@ -575,12 +582,13 @@ export function Authoring({item, suite, models, model, busy, result, run, apply,
     </div>
     <p className="ticket-hint">{gap ? 'Tests for comparison: ' : 'Selected tests: '}{targets.map(t => t.id).join(', ') || 'none'}</p>
     {proposals && <>
+      <ImageStatus report={result?.images} />
       {result?.mode === 'gaps' ? <GapReport result={result}/> : !proposals.length && <p>No supported changes found in this snapshot.</p>}
       {proposals.map(p => {
         const before = suite.find(c => c.id === p.id)
         if (result?.mode === 'gaps') return <details key={p.id}>
           <summary>New · {p.summary}</summary>
-          <p>{display(p.bdd)}</p><p>{display(p.steps)}</p>
+          <ProposedTest item={p} />
           <button className="outline" disabled={!!before} onClick={() => apply(p, true)}>
             {before ? 'Already added' : 'Add to editor'}</button>
         </details>

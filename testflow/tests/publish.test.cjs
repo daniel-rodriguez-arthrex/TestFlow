@@ -38,6 +38,14 @@ test('check, explain a duplicate, approve, recover lost steps and verify, with f
   assert.equal(await p.getByRole('checkbox', {name: /TC-REG-003/}).count(), 0)
   await p.getByText('What Jira will receive').first().click()
   await p.getByText('GIVEN').first().waitFor()
+  const payload = p.locator('.export-preview').first()
+  assert.ok(await payload.locator('.diff-row.numbered').count())
+  assert.equal(await payload.locator('.diff-row.numbered').first().getByText('Expected', {exact: true}).count(), 1)
+  await payload.getByText('Not sent to Jira').waitFor()
+  for (const width of [390, 1440]) {
+    await p.setViewportSize({width, height: 900})
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Export overflow at ${width}`)
+  }
   await shot('1-select')
 
   const reason = p.getByLabel(/What does TC-REG-001 cover that ACTMG2-700/)

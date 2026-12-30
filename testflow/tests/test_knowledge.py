@@ -1,3 +1,6 @@
+import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import app
 import authoring_context
+import repositories
 from knowledge import Store
 from research import Collector, ranked_lines
 
@@ -31,6 +35,68 @@ class KnowledgeTests(unittest.TestCase):
             (marker/"main").write_text("b"*40)
             self.assertNotIn("old-switch",str(c.package("ACTMG2-1","",{})))
             self.assertEqual(scan.call_count,2)
+
+    def test_configured_clone_supplies_pull_request_diff_as_evidence(self):
+        repo = self.root / "outside" / "demo"
+        repo.mkdir(parents=True)
+        def run(*args):
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+                            "-c", "init.defaultBranch=main", *args], check=True, capture_output=True)
+        run("init")
+        run("remote", "add", "origin", "git@ssh.bitbucket.org:arthrexact/demo.git")
+        (repo / "README.md").write_text("start\n")
+        run("add", "."); run("commit", "-m", "start")
+        run("checkout", "-b", "ACTMG2-7-thumbs")
+        (repo / "docs").mkdir(); (repo / "docs/thumbs.md").write_text("Thumbnails refresh every 10 s.\n")
+        (repo / "thumbs.ts").write_text("const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024\n")
+        run("add", "."); run("commit", "-m", "ACTMG2-7: add thumbnails")
+        run("checkout", "main")
+        run("merge", "--no-ff", "ACTMG2-7-thumbs", "-m", "Merged in ACTMG2-7-thumbs (pull request #12)")
+        with patch.dict(os.environ, TESTFLOW_REPOS=str(self.root / "outside")):
+            pack = Collector(self.root, self.root / "db").package("ACTMG2-7", "", {})
+        self.assertIn("Thumbnails refresh every 10 s.", str(pack))
+        self.assertIn("MAX_THUMBNAIL_BYTES", str(pack))
+        url = "https://bitbucket.org/arthrexact/demo/pull-requests/12"
+        self.assertEqual([m["pr"] for m in pack["localGit"]], [url])
+        reported = app.AnalysisEvidence(requirements="reviewed", bitbucket="unavailable")
+        evidence = app.with_local_git(reported, pack)
+        self.assertEqual((evidence.localGit, evidence.level), ("checked", "implementation"))
+        self.assertEqual(evidence.pullRequests[0].review, "diff")
+        self.assertEqual(app.with_local_git(reported, {}).level, "requirements")
+
+    def test_managed_mirrors_follow_the_ticket_project_pool(self):
+        origin = self.root / "origin"
+        def repo(name, message):
+            path = origin / name
+            path.mkdir(parents=True)
+            def run(*args):
+                subprocess.run(["git", "-C", str(path), "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+                                "-c", "init.defaultBranch=main", *args], check=True, capture_output=True)
+            run("init")
+            (path / "a.ts").write_text("const START = 1\n")
+            run("add", "."); run("commit", "-m", "start")
+            (path / "b.ts").write_text(f"const {name.upper().replace('-', '_')} = 2\n")
+            run("add", "."); run("commit", "-m", message)
+        repo("app", "ACTMG2-7: product change")
+        repo("app-tests", "ACTMG2-7: automation change")
+        repo("orc", "ACTMG2-7: mentioned in another project")
+        pools = self.root / "pools.json"
+        pools.write_text(json.dumps({"remote": str(origin / "{name}"), "projects": {
+            "ACTMG2": {"repositories": [{"name": "app", "role": "product"},
+                                        {"name": "app-tests", "role": "automation"},
+                                        {"name": "absent", "role": "legacy"}]},
+            "ACTORC": {"repositories": [{"name": "orc", "role": "product"}]}}}))
+        with patch.object(repositories, "POOLS", pools), \
+                patch.dict(os.environ, TESTFLOW_REPO_CACHE=str(self.root / "cache")):
+            for name in ("app", "app-tests", "orc", "absent"):
+                repositories.update(name)
+            states = {r["name"]: r["state"] for p in repositories.status({"ACTMG2"})["projects"]
+                      for r in p["repositories"]}
+            self.assertEqual(states, {"app": "ready", "app-tests": "ready", "absent": "failed", "orc": "ready"})
+            pack = Collector(self.root, self.root / "db").package("ACTMG2-7", "", {})
+        self.assertIn("APP_TESTS", str(pack))
+        self.assertNotIn("const ORC", str(pack))
+        self.assertEqual([m["repo"] for m in pack["localGit"]], ["app"])
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -163,7 +229,9 @@ class KnowledgeTests(unittest.TestCase):
         headers = {"origin": "http://localhost"}
         path = "/api/knowledge/ACTMG2-8"
         with patch("app.collector", return_value=c), patch.object(app, "DATA", self.root / "db"), \
-                patch("research.git", side_effect=["a"*40, "ui/Logs.vue", '+ data-testid="toggle"', OSError()]):
+                patch("research.fetch_remotes", return_value=[]), \
+                patch("research.git", side_effect=["a"*40, "ui/Logs.vue", '+ data-testid="toggle"',
+                                                   "1\t0\tui/Logs.vue", '+ data-testid="toggle"', "", OSError()]):
             self.assertEqual(client.post(path+"/collect").status_code, 403)
             result = client.post(path+"/collect", headers=headers).json()
             self.assertEqual(result["records"], client.get(path).json()["records"])

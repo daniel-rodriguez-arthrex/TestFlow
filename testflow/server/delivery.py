@@ -1,5 +1,6 @@
 """Bounded request-local prompt planning. Estimates exclude CLI and external tool context."""
 import hashlib
+import re
 from collections import Counter
 
 from authoring_context import compact
@@ -56,12 +57,42 @@ def deduplicate(cases):
     return result
 
 
+REFERENCE = re.compile(r"@(?:step|control)\d+")
+
+
+def restore(response, definitions):
+    """Expand shared step IDs that the model returned instead of the full row."""
+    if not definitions:
+        return response
+    groups = response
+    if isinstance(response, dict):
+        groups = response["proposals"] if isinstance(response.get("proposals"), list) else response.values()
+    if not isinstance(response, (dict, list)):
+        return response
+
+    def expand(step):
+        cells = [step] if isinstance(step, str) else [c for c in step if c] if isinstance(step, list) else []
+        name = cells[0].strip() if len(cells) == 1 and isinstance(cells[0], str) else None
+        return list(definitions[name]) if name in definitions else step
+
+    for row in groups:
+        if isinstance(row, dict) and isinstance(row.get("steps"), list):
+            row["steps"] = [expand(step) for step in row["steps"]]
+    return response
+
+
+def unresolved(steps):
+    return isinstance(steps, list) and any(
+        isinstance(cell, str) and REFERENCE.fullmatch(cell.strip())
+        for step in steps for cell in (step if isinstance(step, list) else [step]))
+
+
 def plan(instructions, context, suffix, split, model):
     cases = context["cases"]
     common = {k: v for k, v in context.items() if k != "cases"}
     evidence = common["standardsAndCandidates"]
     manifest = evidence.get("manifest", {})
-    prompts, chunks = [], []
+    prompts, chunks, definitions = [], [], []
     fingerprint = hashlib.sha256(model.encode())
 
     def render(group):
@@ -69,14 +100,15 @@ def plan(instructions, context, suffix, split, model):
         prompt = instructions + "\n" + compact(common | data)
         size = estimate(prompt + suffix)
         saved = max(0, len(compact({"cases": group})) - len(compact(data)))
-        return prompt, dict(ids=list(group), inputTokens=size, savedChars=saved)
+        return prompt, dict(ids=list(group), inputTokens=size, savedChars=saved), data.get("stepDefinitions", {})
 
     def emit(group):
-        prompt, stats = render(group)
+        prompt, stats, shared = render(group)
         if stats["inputTokens"] > INPUT_LIMIT:
             raise ValueError("The selection exceeds the input budget. Narrow the scope; no AI request was made.")
         prompts.append(prompt)
         chunks.append(stats)
+        definitions.append(shared)
         fingerprint.update(hashlib.sha256((prompt + suffix).encode()).digest())
 
     group = {}
@@ -89,4 +121,4 @@ def plan(instructions, context, suffix, split, model):
     return prompts, dict(id=fingerprint.hexdigest(), requests=len(chunks), chunks=chunks,
                          inputTokens=sum(c["inputTokens"] for c in chunks),
                          savedChars=sum(c["savedChars"] for c in chunks),
-                         evidenceTokens=estimate(compact(evidence)), manifest=manifest)
+                         evidenceTokens=estimate(compact(evidence)), manifest=manifest), definitions

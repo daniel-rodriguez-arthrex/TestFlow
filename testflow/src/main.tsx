@@ -40,6 +40,7 @@ import '@fontsource/ibm-plex-mono/600.css'
 import {Connections} from './components/Connections'
 import {SprintPanel} from './components/SprintPanel'
 import {TicketPane} from './components/TicketPane'
+import {ImageField, ImageStatus, imagesConfirmed, useImages} from './components/Attachments'
 import {Activity, Authoring, BatchRefine, ChangeSet, ProposalRequest, ResearchMode, ResearchModes, SavedRun} from './components/Authoring'
 import {
   AnalysisResult,
@@ -200,6 +201,7 @@ type AnalyzeOptions = {
   mode?: AnalyzeMode
   allowNoPlan?: boolean
   researchMode?: ResearchMode
+  images?: string[]
 }
 
 function useCopyFeedback() {
@@ -326,6 +328,7 @@ function Analyze({
   initialKey = '',
   initialTitle = '',
   initialExpectations = '',
+  initialImages,
   analysis,
   stopping,
   go,
@@ -342,6 +345,7 @@ function Analyze({
   initialKey?: string
   initialTitle?: string
   initialExpectations?: string
+  initialImages?: string[]
   analysis: AnalysisStatus
   stopping: boolean
   go: (x: Test) => void
@@ -352,6 +356,7 @@ function Analyze({
 }) {
   const [input, setInput] = useState(initialKey)
   const [expectations, setExpectations] = useState(initialExpectations)
+  const images = useImages(initialImages)
   const [snapshot, setPreview] = useState<TicketPreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState('')
@@ -443,12 +448,13 @@ function Analyze({
   const run = (mode: AnalyzeMode) => {
     if (!key) return
     setActiveMode(mode)
-    onAnalyze(key, {expectations, model: selectedModel, mode, allowNoPlan: mode === 'draft',
+    onAnalyze(key, {expectations, images: images.ids, model: selectedModel, mode, allowNoPlan: mode === 'draft',
       researchMode:mode === 'draft' ? researchMode : undefined})
   }
 
   return (
     <>
+      {isThisKey && analysis.state === 'done' && <ImageStatus report={analysis.result?.images} />}
       <div className="analyze-key-row">
         <label className="analyze-key-field">
           Jira key or URL
@@ -675,15 +681,17 @@ function Analyze({
                     ))}
                   </select>
                 </label>
-                <label className="expect-field">
-                  Notes (optional)
-                  <input
-                    disabled={pending}
-                    placeholder="Scope, exclusions, or edge cases"
-                    value={expectations}
-                    onChange={e => setExpectations(e.target.value)}
-                  />
-                </label>
+                <ImageField images={images} disabled={pending}>
+                  <label className="expect-field">
+                    Notes (optional)
+                    <input
+                      disabled={pending}
+                      placeholder="Scope, exclusions, or edge cases"
+                      value={expectations}
+                      onChange={e => setExpectations(e.target.value)}
+                    />
+                  </label>
+                </ImageField>
               </div>
             )}
 
@@ -700,11 +708,11 @@ function Analyze({
             )}
 
             <div className="row actions">
-              <button className="primary" disabled={!key || pending || unsupported || previewLoading} onClick={() => run('draft')}>
+              <button className="primary" disabled={!key || pending || unsupported || previewLoading || images.uploading} onClick={() => run('draft')}>
                 {pending && activeMode === 'draft' ? 'Generating…' : 'Generate with Devin AI'}
               </button>
               {isStory && !displayPlan && (
-                <button className="outline" disabled={pending || unsupported || previewLoading} onClick={() => run('outline')}>
+                <button className="outline" disabled={pending || unsupported || previewLoading || images.uploading} onClick={() => run('outline')}>
                   {pending && activeMode === 'outline' ? 'Running…' : 'Propose test plan'}
                 </button>
               )}
@@ -1039,6 +1047,7 @@ function App() {
   const [analyzeSeed, setAnalyzeSeed] = useState('')
   const [analyzeSeedTitle, setAnalyzeSeedTitle] = useState('')
   const [analyzeSeedExpectations, setAnalyzeSeedExpectations] = useState('')
+  const [analyzeSeedImages, setAnalyzeSeedImages] = useState<string[]>([])
   const [query, search] = useState('')
   const [message, notify] = useState('')
   const [noticeTone, setNoticeTone] = useState<'info' | 'success'>('info')
@@ -1074,6 +1083,7 @@ function App() {
   }, [])
 
   const lastExpectations = useRef('')
+  const lastImages = useRef<string[]>([])
   const draftRef = useRef<Test | null>(null)
   draftRef.current = draft
   const editingRef = useRef(false)
@@ -1255,10 +1265,11 @@ function App() {
     setAnalysis(IDLE_ANALYSIS)
   }, [])
 
-  const openAnalyze = useCallback((ticketKey = '', title = '', expectations = '') => {
+  const openAnalyze = useCallback((ticketKey = '', title = '', expectations = '', images: string[] = []) => {
     setAnalyzeSeed(ticketKey)
     setAnalyzeSeedTitle(title)
     setAnalyzeSeedExpectations(expectations)
+    setAnalyzeSeedImages(images)
     show('Analyze ticket')
   }, [])
 
@@ -1298,6 +1309,7 @@ function App() {
       const cleanModel = (opts.model ?? selectedModel).trim()
       const allowNoPlan = !!opts.allowNoPlan
       lastExpectations.current = cleanExpectations
+      lastImages.current = opts.images ?? []
       const startedAt = Date.now() / 1000
       setNowMs(Date.now())
       setAnalysis({
@@ -1314,6 +1326,7 @@ function App() {
         const body: Record<string, unknown> = {}
         if (opts.proposal) Object.assign(body, opts.proposal)
         if (opts.researchMode) body.researchMode = opts.researchMode
+        if (opts.images?.length) body.images = opts.images
         if (cleanExpectations) body.expectations = cleanExpectations
         if (cleanModel) body.model = cleanModel
         if (mode !== 'draft') body.mode = mode
@@ -1387,7 +1400,7 @@ function App() {
           const autoOpen = !draftRef.current && startedFrom === activeRoute.current &&
             modalRef.current === (startedInDialog ? 'Analyze ticket' : '')
           openDraftBatch(donePayload.items, autoOpen)
-          if (autoOpen && !receipt && !donePayload.repairs?.length) {
+          if (autoOpen && !receipt && !donePayload.repairs?.length && !donePayload.images) {
             setNoticeTone('success')
             notify(donePayload.items.length === 1 ? '1 draft saved.' : `${donePayload.items.length} drafts saved.`)
             void clearAnalysis()
@@ -1847,7 +1860,7 @@ function App() {
   const summary = analysisSummary(analysis, pending)
   const running = analysis.state === 'running'
   const failed = analysis.state === 'error'
-  const tone = pending || (result?.mode === 'gaps' && !result.assessment) ? 'warning' : analysis.state
+  const tone = pending || !imagesConfirmed(result?.images) || (result?.mode === 'gaps' && !result.assessment) ? 'warning' : analysis.state
   const receipt = analysis.receipt ?? result?.receipt
   const receiptText = formatReceipt(receipt ?? null)
   const existing = existingKeysOf(result?.existing)
@@ -1868,7 +1881,7 @@ function App() {
         return
       }
     }
-    openAnalyze(analysis.key, '', lastExpectations.current)
+    openAnalyze(analysis.key, '', lastExpectations.current, lastImages.current)
   }
   const alreadyShowing = result?.items?.some(item => browsing ? item.bug === browsing : t && keyOf(item) === keyOf(t))
   const notice = message && (
@@ -1883,10 +1896,15 @@ function App() {
     <ResearchContext.Provider value={research}>
       <header>
         <div className="bar">
-          <div className="brand">
+          <a className="brand" href={`${location.pathname}${location.search}`} aria-label="TestFlow home"
+            onClick={e => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+              e.preventDefault()
+              navigate('')
+            }}>
             <img src="/mark.svg" alt="" width="26" height="26" />
             TestFlow
-          </div>
+          </a>
           <div className="project">Matrix Gen 2</div>
           <button
             className="finder"
@@ -1919,6 +1937,9 @@ function App() {
           {running && <span className="num elapsed">{analysis.stage && `${analysis.stage} · `}
             {formatElapsed(analysis.startedAt, nowMs)}
             {!!analysis.deadline && ` · ${Math.max(0, Math.ceil(analysis.deadline - nowMs/1000))}s until timeout`}</span>}
+          {result?.images && <span>{imagesConfirmed(result.images)
+            ? `Devin viewed ${result.images.viewed} of ${result.images.attached} attached ${result.images.attached === 1 ? 'image' : 'images'}`
+            : 'Attached images not fully confirmed as viewed. Check the results.'}</span>}
         </div>
         {running ? <button className="bar-stop push" disabled={stopping} onClick={() => void stopAnalysis()}>
           <Square />{stopping ? 'Stopping…' : 'Stop'}
@@ -2155,10 +2176,10 @@ function App() {
                 busy={analysis.state === 'running'}
                 onOpen={(item, reviewing) => go(item, null, {tab: reviewing ? 'Test Steps' : defaultTabFor(item)})}
                 model={selectedModel} models={models} onModel={updateModel}
-                onPlan={expectations => void startAnalysis(browsing, {mode:'outline', expectations})}
+                onPlan={(expectations,images) => void startAnalysis(browsing, {mode:'outline', expectations, images})}
                 onExplore={() => show('Ticket context')}
                 onRefine={ids => openBatch(browsing, ids)}
-                onGenerate={(expectations,researchMode) => void startAnalysis(browsing, {allowNoPlan:true, expectations, researchMode})}
+                onGenerate={(expectations,researchMode,images) => void startAnalysis(browsing, {allowNoPlan:true, expectations, researchMode, images})}
                 onAssess={proposal => void startAnalysis(browsing, {mode:'gaps', proposal, expectations:proposal.expectations})} />
             ) : !t || !c ? null : (
             <div className="canvas">
@@ -2676,6 +2697,7 @@ function App() {
               initialKey={analyzeSeed}
               initialTitle={analyzeSeedTitle}
               initialExpectations={analyzeSeedExpectations}
+              initialImages={analyzeSeedImages}
               analysis={analysis}
               stopping={stopping}
               go={go}

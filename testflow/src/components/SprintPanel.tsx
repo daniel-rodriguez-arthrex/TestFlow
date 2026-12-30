@@ -6,6 +6,7 @@ import {
   Test,
   formatReceipt,
   formatRelativeTime,
+  formatTokenUsage,
   issueKind,
   parseTicketKey,
   priorityKind,
@@ -168,7 +169,7 @@ export function SprintPanel({
                 ? `Updated ${formatRelativeTime(sprint.fetchedAt)}${sprint.stale ? ' · stale' : ''}`
                 : 'Not loaded yet'}
             {!refreshing && sprint.receipt && formatReceipt(sprint.receipt) && <span className="sprint-receipt" title={formatReceipt(sprint.receipt)}>
-              Last refresh used {formatReceipt(sprint.receipt).match(/[\d.]+k? tokens/)?.[0]}
+              Last refresh used {formatTokenUsage(sprint.receipt)}
             </span>}
           </span>
         </div>

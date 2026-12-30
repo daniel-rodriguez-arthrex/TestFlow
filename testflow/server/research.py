@@ -1,14 +1,18 @@
 """Matrix collector. Only explicit research paths and repository test metadata are indexed."""
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from dataclasses import dataclass
+from pathlib import Path
 
 from authoring_context import references
 from knowledge import Store
+import repositories
 
 
 @dataclass(frozen=True)
@@ -107,39 +111,150 @@ def ranked_lines(text):
     return "\n".join(result)
 
 
+def local_clones(root):
+    """Workspace checkouts plus clones listed in TESTFLOW_REPOS (a clone or a folder of clones)."""
+    found = [(m.parent, m.parent.relative_to(root).as_posix())
+             for m in sorted([*root.glob("repos/*/.git"), *root.glob("temp/ACTMG2-*/*/.git")])
+             if m.is_dir() and m.resolve().is_relative_to(root)]
+    for entry in filter(None, (e.strip() for e in os.environ.get("TESTFLOW_REPOS", "").split(os.pathsep))):
+        base = Path(entry).expanduser()
+        if (base / ".git").is_dir():
+            found.append((base, base.name))
+        elif base.is_dir():
+            found.extend((p, p.name) for p in sorted(base.iterdir()) if (p / ".git").is_dir())
+    return found
+
+
+def clones(root, project=None):
+    """Managed mirrors for the project's pool first, then local clones not already mirrored.
+
+    Returns (path, name, role) tuples. Without a project, every mirror is included.
+    """
+    managed = repositories.mirrors(project)
+    names = {name for _, name, _ in managed}
+    known = repositories.roles()
+    unique = {}
+    for repo, name, role in managed:
+        unique.setdefault(repo.resolve(), (repo, name, role))
+    for repo, name in local_clones(root):
+        base = Path(name).name
+        # A managed mirror of the same repository replaces the user's clone.
+        if repo.resolve() != root and base not in names:
+            unique.setdefault(repo.resolve(), (repo, name, known.get(base, "product")))
+    return list(unique.values())
+
+
+def git_dir(repo):
+    return repo / ".git" if (repo / ".git").is_dir() else repo
+
+
 def repository_stamp(root):
     digest = hashlib.sha256()
-    for marker in sorted([*root.glob("repos/*/.git"), *root.glob("temp/ACTMG2-*/*/.git")]):
-        if not marker.is_dir() or not marker.resolve().is_relative_to(root):
-            continue
+    for repo, name, _ in clones(root):
+        marker = git_dir(repo)
         for path in [marker/"HEAD", marker/"packed-refs", *sorted((marker/"refs").rglob("*"))]:
             if path.is_file():
                 stat = path.stat()
-                digest.update(f"{path.relative_to(root)}:{stat.st_size}:{stat.st_mtime_ns}".encode())
+                digest.update(f"{name}/{path.relative_to(marker).as_posix()}:{stat.st_size}:{stat.st_mtime_ns}".encode())
     return digest.hexdigest()
 
 
+_fetched = {}
+FETCH_INTERVAL = 600
+
+
+def fetch_remotes(root, project=None):
+    """Update the project's mirrors and local clones so merged pull requests are visible.
+
+    Returns names that could not be updated.
+    """
+    def fetch(item):
+        repo, name, _ = item
+        key = str(repo.resolve())
+        # Throttle attempts, including failures, so an offline network does not slow every request.
+        if time.time() - _fetched.get(key, 0) < FETCH_INTERVAL:
+            return None
+        _fetched[key] = time.time()
+        mirror = git_dir(repo) == repo
+        try:
+            result = subprocess.run(["git", "--no-pager", *repositories.location(repo), "fetch", "--quiet", "--no-tags",
+                                     *(["--prune"] if mirror else []), "origin"],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                                    env=repositories.network_env(), encoding="utf-8", errors="replace")
+            issue = repositories.problem(result.stderr) if result.returncode else ""
+        except (OSError, subprocess.SubprocessError):
+            issue = "network"
+        if mirror:
+            repositories.record(name, issue)
+        return name if issue else None
+    with ThreadPoolExecutor(4) as pool:
+        return [name for name in pool.map(fetch, clones(root, project)) if name]
+
+
 def git(repo, *args):
-    return subprocess.run(["git", "--no-lazy-fetch", "--no-pager", "-C", str(repo), *args],
+    return subprocess.run(["git", "--no-lazy-fetch", "--no-pager", *repositories.location(repo), *args],
                           capture_output=True, timeout=5, check=True, encoding="utf-8", errors="replace").stdout
 
 
+def pull_request(remote, subject):
+    repo = re.search(r"bitbucket\.org[:/]arthrexact/([A-Za-z0-9][\w.-]*?)(?:\.git)?/?$", remote.strip())
+    number = re.search(r"\(pull request #([1-9]\d*)\)", subject)
+    return f"https://bitbucket.org/arthrexact/{repo[1]}/pull-requests/{number[1]}" if repo and number else ""
+
+
+def diff_excerpt(repo, sha, paths, limit=4800):
+    """Changed docs first, then added source lines. Tests, lockfiles and data files are skipped."""
+    parts = []
+    for path in [p for p in paths if p.lower().endswith(".md")][:2]:
+        try:
+            parts.append(f"{path}:\n{git(repo, 'show', f'{sha}:{path}')[:1400]}")
+        except (OSError, subprocess.SubprocessError):
+            continue
+    code = [p for p in paths if not re.search(r"\.(md|json|lock|ya?ml|svg|png)$|(^|/)tests?/|\.(test|spec)\.", p.lower())]
+    try:
+        # Files with the most added lines usually carry the behavior; small edits are mostly wiring.
+        added_counts = {}
+        for row in git(repo, "diff", "--no-ext-diff", "--no-textconv", "--numstat", sha+"^1", sha).splitlines():
+            count, _, path = row.split("\t", 2)
+            added_counts[path] = int(count) if count.isdigit() else 0
+        code.sort(key=lambda p: -added_counts.get(p, 0))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    for path in code[:4]:
+        try:
+            patch = git(repo, "diff", "--no-ext-diff", "--no-textconv", "-U0", sha+"^1", sha, "--", path)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        # Selectors reach the model only through their own reviewable record, never through excerpts.
+        added = [re.sub(r"""\s*\bdata-test-?id=["'][^"']*["']""", "", line[1:]).strip()
+                 for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
+        added = [line for line in added if len(line) > 2 and not re.match(r"(import|from|export \{|\}|//\s*$)", line)]
+        if added:
+            parts.append(f"{path} (added lines):\n" + "\n".join(added[:25]))
+    return clean("\n\n".join(parts))[:limit]
+
+
 def local_changes(root, ticket):
-    repos = sorted((root / "repos").glob("*/.git")) + sorted((root / "temp").glob("ACTMG2-*/*/.git"))
     seen = set()
     failures = []
     changes = []
-    for marker in repos:
-        repo = marker.parent
-        if not marker.is_dir() or not marker.resolve().is_relative_to(root):
-            continue
-        relative = repo.relative_to(root).as_posix()
+    project = ticket.split("-")[0]
+    for repo, relative, role in clones(root, project):
         try:
-            commits = git(repo, "log", "--all", "--extended-regexp", "--grep=" + ticket + "([^0-9]|$)",
-                          "--format=%H", "-4")
-            for sha in commits.splitlines():
-                if sha in seen or not re.fullmatch("[a-f0-9]{40}", sha):
-                    continue
+            log = git(repo, "log", "--all", "--extended-regexp", "--grep=" + ticket + "([^0-9]|$)",
+                      "--format=%H %P%x09%s", "-20")
+            entries = []
+            for line in log.splitlines():
+                head, _, subject = line.partition("\t")
+                sha, *parents = head.split()
+                if re.fullmatch("[a-f0-9]{40}", sha) and sha not in seen:
+                    entries.append((sha, len(parents) > 1, subject))
+            # A merge diff covers the whole pull request, so its individual commits are redundant.
+            entries = [e for e in entries if e[1]] or entries
+            if not entries:
+                continue
+            remote = None
+            for sha, _, subject in entries[:4]:
                 files = git(repo, "diff", "--no-ext-diff", "--no-textconv", "--name-only", sha+"^1", sha)
                 paths = [p for p in files.splitlines() if re.fullmatch(r"[\w./-]+", p)][:25]
                 controls = []
@@ -149,10 +264,20 @@ def local_changes(root, ticket):
                         if line.startswith("+"):
                             for ref in re.findall(r"""\bdata-test-?id=["'][\w.-]+["']""", line):
                                 controls.append(f"{path}: {ref}")
-                changes.append({"checkout": relative, "commit": sha, "files": paths, "selectors": controls[:12]})
+                excerpt = diff_excerpt(repo, sha, paths)
+                if remote is None:
+                    try:
+                        remote = git(repo, "remote", "get-url", "origin")
+                    except (OSError, subprocess.SubprocessError):
+                        remote = ""
+                changes.append({"checkout": relative, "role": role, "commit": sha, "subject": clean(subject)[:200],
+                                "pr": pull_request(remote, subject), "files": paths, "selectors": controls[:12],
+                                "excerpt": excerpt})
                 seen.add(sha)
         except (OSError, subprocess.SubprocessError):
             failures.append(relative)
+    # Product code describes behavior; automation repositories only show how it is tested.
+    changes.sort(key=lambda c: repositories.ROLE_ORDER.get(c["role"], 0))
     return {"matches": changes, "incomplete": failures}
 
 
@@ -209,14 +334,15 @@ class Collector:
                     self.store.put(db, "standard:" + name, "", "standard", text)
         return {"files": len(catalog), "documents": len(docs)}
 
-    def collect(self, ticket, title="", preview=None, scan=False):
+    def collect(self, ticket, title="", preview=None, scan=False, failed=()):
         docs = dict(self.documents(ticket))
         if scan:
             self.ingest()
         pack = references(self.root, title)
         changes = local_changes(self.root, ticket) if scan else None
         if changes is not None:
-            changes = changes | {"stamp": repository_stamp(self.root)}
+            changes = changes | {"stamp": repository_stamp(self.root),
+                                 "incomplete": changes["incomplete"] + [f"{name} (fetch failed)" for name in failed]}
         with self.store.transaction() as db:
             for old in self.store.rows(db, ticket):
                 if old["kind"] == "implementation" and changes is None:
@@ -242,12 +368,13 @@ class Collector:
                 self.store.put(db, ticket + ":git", ticket, "implementation", changes)
             return self.store.graph(db, ticket)
 
-    def package(self, ticket, title, preview, budget=18000):
+    def package(self, ticket, title, preview, budget=18000, fetch=False):
+        failed = fetch_remotes(self.root, ticket.split("-")[0]) if fetch else []
         with self.store.transaction() as db:
             cached = self.store.rows(db, ticket)
         stamp = repository_stamp(self.root)
-        scan = not any(row["kind"] == "implementation" and row["body"].get("stamp") == stamp for row in cached)
-        rows = self.collect(ticket, title, preview, scan)
+        scan = bool(failed) or not any(row["kind"] == "implementation" and row["body"].get("stamp") == stamp for row in cached)
+        rows = self.collect(ticket, title, preview, scan, failed)
         active = self.eligible(rows)
         pack = self.compile_sources(active, budget)
         with self.store.transaction() as db:
@@ -295,23 +422,36 @@ class Collector:
                     pack["selectorCandidates"] = list(dict.fromkeys(body))[:12]
                     continue
                 if kind == "implementation":
-                    body = {"matches": [{"repo": m["checkout"], "sha": m["commit"][:12], "files": m["files"][:3]}
-                                        for m in body["matches"][:5]], "incomplete": body["incomplete"][:5]}
+                    matches = body["matches"][:4]
+                    share = 5200 // max(1, len(matches))
+                    body = {"note": "Diffs TestFlow read from local git at these commits. Role automation is test "
+                                    "code, not product behavior.",
+                            "matches": [{"repo": m["checkout"], "role": m.get("role", "product"), "sha": m["commit"][:12],
+                                         "subject": m.get("subject", ""),
+                                         "pr": m.get("pr", ""), "files": m["files"][:8],
+                                         "excerpt": m.get("excerpt", "")[:share]} for m in matches],
+                            "incomplete": body["incomplete"][:5]}
                 text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
                 if kind == "research":
                     text = ranked_lines(text)
                 remaining = budget - len(json.dumps(pack)) - 220
                 if remaining < 100:
                     break
-                limit = min(remaining, 9000 if kind == "research" else 3000 if kind in ("team", "correction") else 1150)
+                limit = min(remaining, 9000 if kind == "research" else 3000 if kind in ("team", "correction")
+                            else 6500 if kind == "implementation" else 1150)
                 excerpt = text[:limit]
                 if len(text) > limit and "\n" in excerpt:
                     excerpt = excerpt.rsplit("\n", 1)[0]
                 shortened = len(text) > len(excerpt)
                 if kind == "implementation":
                     original = r["body"]
-                    shortened |= (len(original["matches"]) > 5 or len(original["incomplete"]) > 5
-                                  or any(len(m["files"]) > 3 or m.get("selectors") for m in original["matches"]))
+                    shortened |= (len(original["matches"]) > 4 or len(original["incomplete"]) > 5
+                                  or any(len(m["files"]) > 8 or m.get("selectors")
+                                         or len(m.get("excerpt", "")) > share for m in original["matches"][:4]))
+                    # TestFlow read these diffs itself; evidence records them independent of the model's report.
+                    pack["localGit"] = [{"repo": m["checkout"], "commit": m["commit"], "pr": m.get("pr", "")}
+                                        for m in original["matches"][:4] if m["commit"][:12] in excerpt
+                                        and m.get("role", "product") != "automation"]
                 pack["references"].append({"source": r["source"], "revision": r["version"], "trust": r["trust"],
                                            "excerpt": excerpt, "partial": shortened})
         included = {r["source"] for r in pack["references"]}

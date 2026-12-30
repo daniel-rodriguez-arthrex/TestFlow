@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import {alignRows, diffWords, stepLikeness, textLikeness} from '../src/diff.ts'
 import {analysisSummary, executionChecks, publishHash, publishSelection, readRoute, markReviewed, readiness, workingBatch, reviewQueue, stepOrigins} from '../src/types.ts'
 import pilot from './sample-case.json' with {type: 'json'}
 
@@ -138,4 +139,20 @@ test('review order wraps around, skips imported tests and separates linked updat
   assert.equal(reviewQueue([first, second], first).next, undefined)
   assert.deepEqual(reviewQueue([imported, second, update]), {drafts: [], next: undefined})
   assert.equal(reviewQueue([]).next, undefined)
+})
+
+test('comparison pairs moved steps and marks only the words that changed', () => {
+  const [a, b, c] = [['Open Settings','','Settings appears'], ['Select Logs','','Logs appears'], ['Close the panel','','Panel closes']]
+  const added = ['Record the serial number','','Serial number is noted']
+  const kinds = (x, y) => alignRows(x, y, stepLikeness).map(r => [r.kind, r.from, r.to])
+  assert.deepEqual(kinds([a,b], [a,added,b]), [['same',0,0],['added',undefined,1],['same',1,2]])
+  assert.deepEqual(kinds([a,b,c], [a,c]), [['same',0,0],['removed',1,undefined],['same',2,1]])
+  assert.deepEqual(kinds([a,b], [a,['Select System Logs','','Logs appears']]), [['same',0,0],['changed',1,1]])
+  assert.deepEqual(kinds([], [a]), [['added',undefined,0]])
+  assert.deepEqual(alignRows(['x y z'], ['unrelated'], textLikeness).map(r => r.kind).sort(), ['added','removed'])
+  assert.deepEqual(diffWords('Select the Logs menu', 'Select the System Info menu'), [
+    {kind:'same',text:'Select the '},{kind:'removed',text:'Logs '},{kind:'added',text:'System Info '},{kind:'same',text:'menu'}])
+  assert.deepEqual(diffWords('Open the panel', 'Nothing alike here'), [
+    {kind:'removed',text:'Open the panel'},{kind:'added',text:'Nothing alike here'}])
+  assert.deepEqual(diffWords('', 'New'), [{kind:'added',text:'New'}])
 })

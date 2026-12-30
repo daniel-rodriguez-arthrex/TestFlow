@@ -42,6 +42,14 @@ patient data and sensitive material out of prompts, fixtures, research files and
 
 ## Component map
 
+| Folder in `testflow/` | Contents |
+| --- | --- |
+| `src/` | React entry point and shared logic. Screens are in `components/`, stylesheets in `styles/`. |
+| `server/` | FastAPI app and its Python modules, `repositories.json` and `team.sql` |
+| `tests/` | Python and browser tests with their synthetic fixtures |
+| `requirements/` | Optional Python dependencies: `dev`, `mcp` and `team`. The app needs only `requirements.txt`. |
+| `data/`, `dist/` | Local runtime data and the built frontend. Neither is committed. |
+
 | Responsibility | Implementation |
 | --- | --- |
 | Navigation, editor, route state and analysis status | [main.tsx](../testflow/src/main.tsx), [types.ts](../testflow/src/types.ts) |
@@ -51,6 +59,8 @@ patient data and sensitive material out of prompts, fixtures, research files and
 | HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/server/app.py) |
 | Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/server/research.py), [knowledge.py](../testflow/server/knowledge.py), [authoring_context.py](../testflow/server/authoring_context.py) |
 | Request sizing, deduplication and splitting | [delivery.py](../testflow/server/delivery.py) |
+| Old and new comparison, step layout and export preview | [ProposalDiff.tsx](../testflow/src/components/ProposalDiff.tsx), [diff.ts](../testflow/src/diff.ts) |
+| Image upload, expiry and prompt instructions | [Attachments.tsx](../testflow/src/components/Attachments.tsx), [attachments.py](../testflow/server/attachments.py) |
 | Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/server/activity.py) |
 | Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](../testflow/src/components/Publish.tsx), [publish.py](../testflow/server/publish.py), [jira_chrome.py](../testflow/server/jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
 
@@ -135,6 +145,10 @@ This sequence describes gap checks and refinement, not initial draft generation.
 - Eligible saved-context refinement batches split sequentially at 10 cases or about 16,500
   prepared input tokens per request. Whole-suite gap checks do not split. Oversized requests
   can be rejected. A live investigation is not repeated across multiple chunks.
+- Attached images stay on disk inside the repository. The prompt names their paths and Devin opens them with
+  its file read tool, so the model must support images. Their content hashes are part of the approved plan.
+  Image tokens are not in the estimate, and a split batch reads the images once per request.
+  Results report how many images Devin's exported log confirms it viewed in every completed request.
 - Defaults are 900 seconds for live research and 300 seconds per saved-context call. The
   saved group budget is at least 900 seconds. See [configuration](#cli-configuration).
 - The backend can recover complete marked JSON at timeout, not text the CLI never emitted.
@@ -152,6 +166,7 @@ Paths are relative to `testflow/` unless stated otherwise.
 | `data/*.json`, `../temp/ACTMG2-*/draft*.json`, `data/local/*.json` | Case inputs in increasing precedence. Later files within each location win for the same ticket and test ID. Local edits override originals. |
 | `data/local/.discarded/` | Deletion markers for a specific revision, not permanent removal of files |
 | `data/.cache/` | Sprint and ticket snapshots. These can be stale and are not authoritative Jira data. |
+| `data/.cache/attachments/` | Images attached to AI requests, named by content hash. Removing an image deletes its file. Others are deleted at the next upload or server start once unused for 24 hours. |
 | `%LOCALAPPDATA%/TestFlow/authoring.db` | SQLite history, execution checkpoints, batch previews, repairs, usage, versioned knowledge and publication journal |
 | `cases.lock.db`, `publish.lock.db` beside SQLite | Cross-process coordination for participating writers, not a guarantee that only one server is running |
 | Browser tab storage | Per-ticket selection, filters and review position. Hidden selections still count. |
@@ -197,6 +212,19 @@ If the CLI reports an untrusted workspace, open PowerShell at the TestFlow repos
 
 For Bitbucket follow the Arthrex dev plugin setup for `ARTHREX_DEV_BITBUCKET_BASIC_AUTH`. Never paste secrets into TestFlow. Restart Devin and the TestFlow server after changing the environment. Confirm `bitbucketPullRequest` is listed before attempting PR analysis.
 
+Without Bitbucket MCP, TestFlow reads implementation evidence from git itself. Repositories are listed per
+Jira project in `testflow/server/repositories.json`, each with a role: `product`, `legacy` or `automation`. Edit
+that file to add a project or repository. Open **Connections > Code repositories > Set up code access** once.
+TestFlow creates read-only mirrors in `%LOCALAPPDATA%\TestFlow\repos` (override with `TESTFLOW_REPO_CACHE`),
+copying existing clones next to the TestFlow folder when available, then updating from
+`git@ssh.bitbucket.org`. This needs Bitbucket SSH access. Your working folders and branches are never changed.
+
+Live requests update the ticket's project mirrors at most every 10 minutes, then search only that project's
+pool for commits that mention the ticket, preferring pull request merges. TestFlow supplies changed docs and
+added code lines. A product or legacy merge is recorded as `Local git (TestFlow)` evidence with a reviewed
+diff; automation changes are context only. Only ACTMG2 pools are used today. Developers can add their own
+clones with `TESTFLOW_REPOS` (separated by `;`); a mirror of the same repository takes precedence.
+
 ## Optional integrations
 
 Run the following commands from `testflow/`.
@@ -214,7 +242,7 @@ write tools are exposed.
 
 ### Optional PostgreSQL exchange
 
-Default operation is local only. An administrator must apply `team.sql` to a dedicated database as schema owner.
+Default operation is local only. An administrator must apply `server/team.sql` to a dedicated database as schema owner.
 Use individual non-owner logins without superuser or BYPASSRLS. Grant USAGE on schema testflow and SELECT on
 testflow.members and testflow.publications. Grant INSERT on testflow.publications only to designated publishers.
 Provision testflow.members rows with scope `ACTMG2/Linux/2.x`, login matching current_user and can_publish
@@ -245,7 +273,7 @@ npm test
 
 Browser tests use fixtures and simulated Jira, not a real publish. The PostgreSQL
 integration test requires a separate [local setup](#optional-postgresql-exchange).
-The synthetic `sample-case.json` uses ticket-shaped identifiers for tests only.
+The synthetic `tests/sample-case.json` uses ticket-shaped identifiers for tests only.
 
 Set `TESTFLOW_TEST_PG_BIN` to a local PostgreSQL bin directory and install the optional driver to include the
 isolated role/replication test. It starts a temporary loopback cluster and never uses the team connection.
