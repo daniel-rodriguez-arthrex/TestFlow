@@ -146,6 +146,16 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.client.post(path, headers=ORIGIN).json()["items"], [])
 
     @patch("app.ask_devin")
+    def test_sprint_refresh_without_sprint_name(self, ask):
+        for payload in (dict(SPRINT, sprintName=None), {"items": SPRINT["items"]}):
+            ask.return_value = payload
+            result = self.client.post("/api/sprint/refresh", headers=ORIGIN).json()
+            self.assertEqual(result["sprintName"], "")
+            self.assertEqual(len(result["items"]), 3)
+        ask.return_value = dict(SPRINT, sprintName=42)
+        self.assertEqual(self.client.post("/api/sprint/refresh", headers=ORIGIN).status_code, 502)
+
+    @patch("app.ask_devin")
     def test_analysis_recovery(self, ask):
         status, clear = "/api/analyze/status", "/api/analyze/clear"
         idle = dict(state="idle", key="", startedAt=None, finishedAt=None, result=None, error="", statusCode=None,
