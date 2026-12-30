@@ -32,8 +32,8 @@ or missing access; never infer a successful lookup.
    with build, screen, control and source date. Recheck before reuse. Never store
    entered values, PHI, session data or snapshots. If unavailable, mark pending;
    native OS behavior may still require hardware. Keep locators out of manual steps.
-4. Read relevant sections of MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md and
-   XRAY_TEST_CASE_GOLD_STANDARD.md. Resolve owner via atlassianUserInfo per rule.
+4. Read relevant sections of `standards/MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md` and
+   `standards/XRAY_TEST_CASE_GOLD_STANDARD.md`. Resolve owner via atlassianUserInfo per rule.
    Write ONE compact JSON draft under `temp/<key>/draft.json` using this shape:
 
 ```json

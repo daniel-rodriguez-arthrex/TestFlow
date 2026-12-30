@@ -1,7 +1,7 @@
 # Matrix Gen 2 2.x (Linux) Test Case Gold Standard
 
-> TestFlow authoring reference. For publishing, follow [AGENTS.md](AGENTS.md)
-> and the [browser import workflow](.devin/skills/xray-csv-import/SKILL.md)
+> TestFlow authoring reference. For publishing, follow [AGENTS.md](../AGENTS.md)
+> and the [browser import workflow](../.devin/skills/xray-csv-import/SKILL.md)
 > instead of legacy script or API instructions in this reference.
 
 **Manual tests are UI-first.** Use one tester action and a visible result per

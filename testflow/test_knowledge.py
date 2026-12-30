@@ -51,12 +51,19 @@ class KnowledgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(collector.documents("../other"))
 
+    def test_bundled_standards_supply_all_authoring_sections(self):
+        pack = authoring_context.references(Path(__file__).resolve().parents[1], "")
+        for section in ("UI Terminology", "Manual tests are UI-first", "Input Field Checklist"):
+            with self.subTest(section=section):
+                self.assertTrue(pack[section].strip())
+
     def test_static_candidates_require_matched_attributes(self):
         templates = self.root / "repos/matrix-app-linux/src/app"
         templates.mkdir(parents=True)
         (templates / "logs.component.html").write_text(
             '<div id="unrelated"></div>\n<button data-testid="event-logging"></button>')
-        (self.root / "XRAY_TEST_CASE_GOLD_STANDARD.md").write_text(
+        (self.root / "standards").mkdir()
+        (self.root / "standards/XRAY_TEST_CASE_GOLD_STANDARD.md").write_text(
             "## Manual tests are UI-first\nOne action\n## Other\nDo not include")
         pack = authoring_context.references(self.root, "Enable logging")
         self.assertEqual(pack["Manual tests are UI-first"], "One action")

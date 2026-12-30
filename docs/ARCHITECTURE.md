@@ -63,18 +63,18 @@ patient data and sensitive material out of prompts, fixtures, research files and
 
 | Responsibility | Implementation |
 | --- | --- |
-| Navigation, editor, route state and analysis status | [main.tsx](main.tsx), [types.ts](types.ts) |
-| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](SprintPanel.tsx), [TicketPane.tsx](TicketPane.tsx), [Review.tsx](Review.tsx) |
-| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](Authoring.tsx), [ExecutionReview.tsx](ExecutionReview.tsx) |
-| Evidence inspection and connection status | [KnowledgeExplorer.tsx](KnowledgeExplorer.tsx), [Connections.tsx](Connections.tsx). [ContextExplorer.tsx](ContextExplorer.tsx) is a demo, not the live evidence store. |
-| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](app.py) |
-| Evidence collection, source versions, selection and prompt construction | [research.py](research.py), [knowledge.py](knowledge.py), [authoring_context.py](authoring_context.py) |
-| Request sizing, deduplication and splitting | [delivery.py](delivery.py) |
-| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](activity.py) |
-| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](Publish.tsx), [publish.py](publish.py), [jira_chrome.py](jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
+| Navigation, editor, route state and analysis status | [main.tsx](../testflow/main.tsx), [types.ts](../testflow/types.ts) |
+| Sprint triage, ticket overview, AC mappings and test selection | [SprintPanel.tsx](../testflow/SprintPanel.tsx), [TicketPane.tsx](../testflow/TicketPane.tsx), [Review.tsx](../testflow/Review.tsx) |
+| Research choices, estimates, proposal comparison, coverage report and Activity | [Authoring.tsx](../testflow/Authoring.tsx), [ExecutionReview.tsx](../testflow/ExecutionReview.tsx) |
+| Evidence inspection and connection status | [KnowledgeExplorer.tsx](../testflow/KnowledgeExplorer.tsx), [Connections.tsx](../testflow/Connections.tsx). [ContextExplorer.tsx](../testflow/ContextExplorer.tsx) is a demo, not the live evidence store. |
+| HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/app.py) |
+| Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/research.py), [knowledge.py](../testflow/knowledge.py), [authoring_context.py](../testflow/authoring_context.py) |
+| Request sizing, deduplication and splitting | [delivery.py](../testflow/delivery.py) |
+| Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/activity.py) |
+| Publication UI, approval, journal, browser and Xray steps import | [Publish.tsx](../testflow/Publish.tsx), [publish.py](../testflow/publish.py), [jira_chrome.py](../testflow/jira_chrome.py), [import script](../scripts/xray_csv_batch_import.py) |
 
-Optional extensions: [knowledge_mcp.py](knowledge_mcp.py) exposes scoped read-only evidence.
-[team_sync.py](team_sync.py) and [team.sql](team.sql) support explicit exchange of approved
+Optional extensions: [knowledge_mcp.py](../testflow/knowledge_mcp.py) exposes scoped read-only evidence.
+[team_sync.py](../testflow/team_sync.py) and [team.sql](../testflow/team.sql) support explicit exchange of approved
 knowledge through PostgreSQL. Neither is a required dependency or automatic draft synchronization.
 
 ## 4. Authoring and coverage

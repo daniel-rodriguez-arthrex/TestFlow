@@ -11,7 +11,7 @@ def references(root, title):
         ("XRAY_TEST_CASE_GOLD_STANDARD.md", "### Input Field Checklist"),
     ):
         try:
-            text = (root / filename).read_text(encoding="utf-8-sig")
+            text = (root / "standards" / filename).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError):
             continue
         section = text.partition(heading + "\n")[2]
@@ -75,7 +75,7 @@ RESEARCH = (
     "Read-only research once for the entire selection. Reuse supplied evidence; investigate only unresolved "
     "facts needed for this task. Budget at most 12 external or file lookups total, no repeated searches. "
     "If evidence is still missing, flag it and return the supported changes now. Read relevant sections of "
-    "MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md and XRAY_TEST_CASE_GOLD_STANDARD.md. "
+    "standards/MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md and standards/XRAY_TEST_CASE_GOLD_STANDARD.md. "
     "Inspect matching test-cases/matrix-2.0 examples for style only, page-map files, "
     "repos/matrix-app-linux templates and repos/sqa-automation-matrixg2 page objects if present. "
     "Read the Jira issue and comments via Atlassian MCP. Use arthrex-dev-bitbucket "

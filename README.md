@@ -7,7 +7,7 @@ approve an exact batch for Jira and Xray. Local edits do not publish tests.
 ## Start on Windows
 
 Use Python 3.11+ and Node.js 22.12+ with npm. Open PowerShell at the
-repository root. Keep the `testflow`, `scripts` and `.devin` directories together.
+repository root. Keep `testflow`, `standards`, `scripts` and `.devin` together.
 
 ```powershell
 python -m venv .venv
@@ -27,13 +27,18 @@ Keep the service on loopback; it has no multi-user authentication.
 ## Optional integrations
 
 - AI authoring and live research require a signed-in Devin CLI and the
-  relevant corporate MCP access. See [Devin setup](testflow/USER_GUIDE.md#local-devin-setup).
+  relevant corporate MCP access. See [Devin setup](docs/USER_GUIDE.md#local-devin-setup).
   These operations consume Devin usage.
-- [Publishing](testflow/USER_GUIDE.md#publishing) requires Chrome and authorized
+- [Publishing](docs/USER_GUIDE.md#publishing) requires Chrome and authorized
   Jira/Xray access. Review the batch and duplicate checks before approval.
   The first approved step import initializes the local Xray manifest.
 - Local research repositories and team PostgreSQL sync are optional.
-  See the [user guide](testflow/USER_GUIDE.md) and [architecture](testflow/ARCHITECTURE.md).
+  See the [user guide](docs/USER_GUIDE.md) and [architecture](docs/ARCHITECTURE.md).
+
+## Authoring standards
+
+TestFlow uses the [Matrix Linux](standards/MATRIX_TEST_CASE_GOLD_STANDARD_2X_LINUX.md)
+and [Xray](standards/XRAY_TEST_CASE_GOLD_STANDARD.md) standards when preparing test drafts.
 
 ## Run tests
 
@@ -49,7 +54,7 @@ npm test
 ```
 
 Browser tests use fixtures and simulated Jira, not a real publish. The PostgreSQL
-integration test requires a separate [local setup](testflow/USER_GUIDE.md#optional-postgresql-exchange).
+integration test requires a separate [local setup](docs/USER_GUIDE.md#optional-postgresql-exchange).
 The synthetic `sample-case.json` uses ticket-shaped identifiers for tests only.
 
 ## Local data
