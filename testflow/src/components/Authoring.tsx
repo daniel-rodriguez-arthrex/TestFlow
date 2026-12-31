@@ -163,7 +163,7 @@ export function ResearchModes({mode, change, disabled, drafting, plan, ticket}: 
 }) {
   const group = React.useId()
   const options = [
-    ['automatic','Automatic', drafting ? 'Check Jira for existing tests before drafting.' : 'Use saved research unless the requested changes need a live check.'],
+    ['automatic','Automatic', drafting ? 'Check Jira for existing tests before drafting. Drafts that fail quality checks get one repair request.' : 'Use saved research unless the requested changes need a live check.'],
     ['refresh','Refresh research','Check Jira, comments, available pull requests and repository examples when you submit.'],
     ['saved','Saved research only',drafting ? 'Requires a saved ticket preview. Skips the live duplicate check.' : 'Use local evidence without live lookups.'],
   ] as const
@@ -450,7 +450,7 @@ export function BatchRefine({suite, analysis, run, model, models, dismiss, saved
       {analysis.state === 'error' && <p role="alert">{analysis.error}</p>}
       <div className="row actions">
         <select aria-label="Batch model" disabled={running} value={chosen} onChange={e => choose(e.target.value)}>
-          <option value="">Devin default</option>
+          <option value="">Default (Sonnet 5.5)</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
         <button className="primary push" disabled={!plan || images.uploading}
@@ -552,7 +552,7 @@ export function Authoring({item, suite, models, model, busy, result, run, apply,
           <option value="gaps">Find coverage gaps</option>
         </select>
         <select aria-label="Refinement model" value={chosen} onChange={e => choose(e.target.value)}>
-          <option value="">Devin default</option>
+          <option value="">Default (Sonnet 5.5)</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
       </div>

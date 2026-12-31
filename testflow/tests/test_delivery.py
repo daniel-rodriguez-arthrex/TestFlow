@@ -10,6 +10,28 @@ from research import Collector
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_suite_blocks_expand_into_standalone_drafts(self):
+        setup = [["Open Routing.", "", "Routing opens."], ["Record the source name.", "", "Recorded."]]
+        suite = {"shared": {"context": {"title": "T"}, "preconditions": ["Wall mode is on"], "setup": {"S1": setup}},
+                 "drafts": [{"id": "A", "setup": "S1", "steps": [["Send.", "", "Shown."]],
+                             "preconditions": ["Wall mode is on", "Display connected"], "stepCriteria": {"1": [0]}},
+                            {"id": "B", "steps": [["Look.", "", "Seen."]]}]}
+        first, second = delivery.expand_suite(suite)
+        self.assertEqual(first["steps"], setup + [["Send.", "", "Shown."]])
+        self.assertEqual(first["stepCriteria"], {"3": [0]})
+        self.assertEqual(first["preconditions"], ["Wall mode is on", "Display connected"])
+        self.assertEqual(second["preconditions"], ["Wall mode is on"])
+        self.assertEqual(second["context"], {"title": "T"})
+        self.assertNotIn("setup", first)
+        moved = delivery.expand_suite({"shared": {"setup": {"S1": setup}}, "drafts": [
+            {"setup": "S1", "steps": [["Note the value.", "", "Noted."], ["Compare with steps 1 and 2.", "", "Same as step 1."]]}]})
+        self.assertEqual(moved[0]["steps"][-1], ["Compare with steps 3 and 4.", "", "Same as step 3."])
+        nested = {"shared": {"context": {"title": "T"}, "drafts": [{"id": "C", "steps": []}]}}
+        self.assertEqual(delivery.expand_suite(nested)[0]["context"], {"title": "T"})
+        self.assertEqual(delivery.expand_suite([{"id": "A"}]), [{"id": "A"}])
+        with self.assertRaises(ValueError):
+            delivery.expand_suite({"shared": {}, "drafts": [{"setup": "S9", "steps": []}]})
+
     def test_mcp_registers_only_the_scoped_reader(self):
         sdk = MagicMock()
         server = sdk.FastMCP.return_value

@@ -16,11 +16,11 @@ class Busy(Exception):
 
 
 @contextmanager
-def writer(data, purpose):
+def writer(data, purpose, wait=0):
     # Separate lock databases avoid holding the history/usage database open for a browser job.
     path = database_path(data).with_name(purpose + ".lock.db")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=0)) as db:
+    with closing(sqlite3.connect(path, timeout=wait)) as db:
         try:
             db.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:

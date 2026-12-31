@@ -5,11 +5,12 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 import app
+import jira_facts
 
 ORIGIN = {"origin": "http://localhost"}
 SPRINT = {"sprintName": "MG2 Sprint 24", "items": [
@@ -170,7 +171,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.client.post(clear).status_code, 403)
         started, release = threading.Event(), threading.Event()
 
-        def paused(prompt):
+        def paused(prompt, *, model=None):
             started.set()
             self.assertTrue(release.wait(5))
             return dict(self.case, xray="", reporter="private")
@@ -399,6 +400,7 @@ class DashboardTests(unittest.TestCase):
         called_args = popen.call_args.args[0]
         self.assertIn("normal", called_args)
         self.assertIn("--export", called_args)
+        self.assertEqual(called_args[called_args.index("--model") + 1], app.AUTHORING_MODEL)
         self.assertEqual(called_args[-1], "-p")
         self.assertIn(b"UI steps only, skip SSH", prompts[-1])
         self.assertIn(b"never invented labels such as Source A", prompts[-1])
@@ -509,6 +511,91 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(result["evidence"]["level"], expected)
                 self.assertNotIn("private", json.dumps(result))
         self.assertFalse(app.INBOX.exists())
+
+    @patch("app.ask_devin")
+    def test_supplied_pull_request_claims_keep_the_record(self, ask):
+        url = "https://bitbucket.org/arthrexact/demo/pull-requests/12"
+        ask.return_value = {"result": {}, "evidence": {"requirements": "reviewed", "bitbucket": "unavailable",
+                                                       "pullRequests": [{"url": url, "review": "diff"}]}}
+        _, evidence = app._ask("x", supplied=[{"pr": url}])
+        self.assertEqual(evidence.requirements, "reviewed")
+        _, evidence = app._ask("x", supplied=[{"pr": url.replace("/12", "/13")}])
+        self.assertEqual(evidence.requirements, "notChecked")
+
+    @patch("app.ask_devin")
+    def test_jira_facts_draft_in_one_turn_without_tools(self, ask):
+        draft = dict(self.case, xray="", review="Draft", controls={}, stepCriteria={}, mapped=[0])
+        context = draft.pop("context")
+        ask.return_value = {"drafts": [draft]}
+        jira = MagicMock()
+        jira.issue.return_value = {"fields": {
+            "summary": context["title"] + " for qa@example.com", "issuetype": {"name": "Story"},
+            "status": {"name": "Working"},
+            "issuelinks": [{"type": {"name": "Test"}, "outwardIssue": {
+                "key": "ACTMG2-9", "fields": {"issuetype": {"name": "Test Plan"}}}}],
+            "customfield_10200": {"content": [
+                {"type": "heading", "content": [{"type": "text", "text": "Show the value"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "Given a room"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "Then the value shows"}]},
+                {"type": "heading", "content": [{"type": "text", "text": "Limits"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "At most 8 values."}]}]}}}
+        jira.search.return_value = ([{"key": "ACTMG2-7", "title": "Older test"}], True)
+        facts = jira_facts.read(jira, draft["bug"])
+        with patch("jira_facts.gather", return_value=facts):
+            item, = self.analyze().json()["items"]
+        prompt = ask.call_args.args[0]
+        self.assertIn("Do not call tools", prompt)
+        self.assertIn("ACTMG2-7", prompt)
+        self.assertNotIn("qa@example.com", prompt)
+        self.assertEqual(item["context"]["criteria"],
+                         ["Show the value\nGiven a room\nThen the value shows", "Limits\nAt most 8 values."])
+        self.assertEqual(item["context"]["plan"], "ACTMG2-9")
+        self.assertEqual(item["evidence"]["existingTests"], "reviewed")
+
+    def test_compact_reply_missing_its_last_brace_is_read(self):
+        reply = b'TESTFLOW_RESULT\n{"shared":{"drafts":[{"id":"A"}]}'
+        self.assertEqual(app.decode_answer(reply), {"shared": {"drafts": [{"id": "A"}]}})
+        for broken in (b'TESTFLOW_RESULT\n{"items":[1]', b'TESTFLOW_RESULT\n{"shared":{"drafts":[{"id":'):
+            with self.assertRaises(ValueError):
+                app.decode_answer(broken)
+
+    def test_scenarios_in_one_paragraph_are_separate_criteria(self):
+        text = "GIVEN a\nTHEN b\n\nGIVEN c\nWHEN d\nTHEN e"
+        field = {"content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+        self.assertEqual(jira_facts.criteria_list(field), ["GIVEN a\nTHEN b", "GIVEN c\nWHEN d\nTHEN e"])
+
+    @patch("app.ask_devin")
+    def test_failing_drafts_are_repaired_once(self, ask):
+        draft = dict(self.case, xray="", review="Draft", controls={}, stepCriteria={}, mapped=[0])
+        context = draft.pop("context")
+        broken = dict(draft, preconditions=["A display is already set to streamback"])
+        fixed = dict(draft, preconditions=["A display is connected"])
+        ask.side_effect = [{"drafts": [broken]}, {"drafts": [fixed]}]
+        facts = {"ticket": dict(context, criteria=["Then it shows"], plan="", comments=[], description="D"),
+                 "searchComplete": True}
+        with patch("jira_facts.gather", return_value=facts):
+            item, = self.analyze().json()["items"]
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("already set to streamback", ask.call_args.args[0])
+        self.assertEqual(item["preconditions"], ["A display is connected"])
+
+        ask.side_effect = [{"drafts": [broken]}, {"drafts": "unusable"}]
+        with patch("jira_facts.gather", return_value=facts), patch("app.cases", return_value={"items": [], "skipped": []}), \
+                patch("app.save_batch", side_effect=lambda key, drafts, repairs: {"items": [d.model_dump(mode="json") for d in drafts]}):
+            item, = self.analyze().json()["items"]
+        self.assertEqual(item["preconditions"], broken["preconditions"])
+
+    @patch("app.ask_devin")
+    def test_compact_drafts_are_saved_standalone(self, ask):
+        draft = dict(self.case, xray="", review="Draft", controls={}, mapped=[], stepCriteria={"1": [0], "99": [0]})
+        context = draft.pop("context")
+        ask.return_value = {"shared": {"context": context, "setup": {"S1": [["Open the app.", "", "The app opens."]]}},
+                            "drafts": [dict(draft, setup="S1")]}
+        item, = self.analyze().json()["items"]
+        self.assertEqual(item["stepCriteria"], {})
+        self.assertEqual(item["steps"][0], ["Open the app.", "", "The app opens."])
+        self.assertEqual(item["steps"][1:], draft["steps"])
+        self.assertEqual(item["context"]["title"], context["title"])
 
     @patch("app.ask_devin")
     def test_evidence_modes_and_blocked_result(self, ask):

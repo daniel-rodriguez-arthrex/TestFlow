@@ -54,8 +54,8 @@ def preview_matches(shown, approved):
 
 
 class Chrome:
-    def __init__(self, extra=()):
-        self.extra = extra
+    def __init__(self, extra=(), timeout=300):
+        self.extra, self.timeout = extra, timeout
 
     def __enter__(self):
         cli = HERE / "node_modules" / "@playwright" / "mcp" / "cli.js"
@@ -104,9 +104,9 @@ class Chrome:
         self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
         self.proc.stdin.flush()
 
-    def _send(self, method, params, timeout=300):
+    def _send(self, method, params, timeout=None):
         self.count += 1
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + (timeout or self.timeout)
         try:
             self._write({"id": self.count, "method": method, "params": params})
             while True:

@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {alignRows, diffWords, stepLikeness, textLikeness} from '../src/diff.ts'
-import {analysisSummary, executionChecks, publishHash, publishSelection, readRoute, markReviewed, readiness, workingBatch, reviewQueue, stepOrigins} from '../src/types.ts'
+import {analysisSummary, executionChecks, publishHash, publishSelection, readRoute, markReviewed, readiness, workingBatch, reviewQueue, stepOrigins, writingChecks} from '../src/types.ts'
 import pilot from './sample-case.json' with {type: 'json'}
+
+test('writing checks flag invented labels, combined actions and borrowed setup', () => {
+  const item = {id:'TC-WALL-002', bdd:[], preconditions:['A layout is routed (as in TC-WALL-001).'], steps:[
+    ['Assign <SOURCE_A> to slot one and send the request.', '<SOURCE_A>', 'Source B appears'],
+    ['Close and reopen the source selection.', '', 'The layout and source selection opens']]}
+  assert.deepEqual(writingChecks(item), [
+    'Replace invented labels with real names or descriptions: <SOURCE_A>, Source B.',
+    'Split combined actions in step 1, 2.',
+    'Set up this test on its own instead of relying on TC-WALL-001.'])
+  assert.deepEqual(writingChecks({id:'TC-1', bdd:[], preconditions:[], steps:[
+    ['On the matrix-app, tap the Displays tab.', '<MATRIX_IP>', 'Position and size match the layout']]}), [])
+})
 
 test('preserve unambiguous links across insertion, reordering and result edits', () => {
   const a=['Open','A','Visible'], b=['Select','B','Selected']

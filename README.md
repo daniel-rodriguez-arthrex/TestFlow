@@ -44,8 +44,8 @@ Never paste credentials, patient data or sensitive research into TestFlow.
    context is local. **Load ticket details** and sprint refresh use Devin. Expand an acceptance
    criterion on **Overview** to find mapped tests. Mapping is not proof of coverage.
 2. **Create tests.** Choose **Write a test** for manual entry or **Generate test cases** on an
-   empty ticket. The instruction box starts with guidance for thorough steps; edit or clear it
-   before generating. On a populated ticket, **Generate with AI** checks the suite for coverage gaps.
+   empty ticket. Drafts, refinements, coverage checks and test plans use Claude Sonnet 5.5 unless
+   you pick another model. On a populated ticket, **Generate with AI** checks the suite for coverage gaps.
    Inspect the proposals, findings and open questions. Open a proposal in the editor and save
    it to keep it. No proposals does not mean complete coverage.
 3. **Select and refine.** Select individual tests, **Select all** or **Select visible**. Filters

@@ -149,11 +149,6 @@ export type OutlineItem = {
 
 export type AnalyzeMode = 'draft' | 'outline' | 'questions' | 'refine' | 'gaps'
 
-// Spelled out because Devin rarely opens the gold standard files itself.
-export const DEFAULT_INSTRUCTIONS = 'Follow the Matrix Linux gold standard and write thorough, independently executable tests. '
-  + 'Start from a known screen and include each setup action as a step. Use one action per step with a specific, observable expected result. '
-  + 'Check every value named in the acceptance criteria and confirm the end state. Do not pad steps or invent controls; mark unknowns as Blocked.'
-
 export type DeliveryPlan = {
   research?: boolean
   reason?: string
@@ -416,8 +411,25 @@ export function executionChecks(test: Test, records: ResearchRecord[] = []) {
   return [...new Set(findings)]
 }
 
-export function reviewNotes(test: Test, criteria = test.context.criteria, records: ResearchRecord[] = []) {
+// Prompt rules are not always followed, so flag the misses a tester would otherwise have to spot by eye.
+export function writingChecks(test: Test) {
   const notes: string[] = []
+  const found = (lines: string[], pattern: RegExp) => [...new Set<string>(lines.join('\n').match(pattern) ?? [])]
+  const labels = found([...test.preconditions, ...test.bdd, ...test.steps.flat()],
+    /<[A-Z]+_(?:[A-Z]|\d+)>|\b(?:Source|Baseline|Sign-in|Event) [A-H]\b/g)
+  if (labels.length) notes.push(`Replace invented labels with real names or descriptions: ${labels.join(', ')}.`)
+  const combined = test.steps.flatMap((step, i) =>
+    /\b(?:and|then)\s+(?:then\s+)?(?:tap|click|select|choose|assign|send|enter|press|open|close|reopen|save|toggle|power|restart|reconnect|disconnect|wait|record|note|observe|verify|confirm|check)\b/i
+      .test(step[0]) ? [i + 1] : [])
+  if (combined.length) notes.push(`Split combined actions in step ${combined.join(', ')}.`)
+  const others = found([...test.preconditions, ...test.steps.flat()], /\bTC(?:-[A-Z0-9]+)*-\d+\b/g)
+    .filter(id => id !== test.id)
+  if (others.length) notes.push(`Set up this test on its own instead of relying on ${others.join(', ')}.`)
+  return notes
+}
+
+export function reviewNotes(test: Test, criteria = test.context.criteria, records: ResearchRecord[] = []) {
+  const notes: string[] = writingChecks(test)
   if (!criteria.length) notes.push('No acceptance criteria supplied. Confirm the expected behavior against the source.')
   if (JSON.stringify(criteria) !== JSON.stringify(test.context.criteria)) {
     notes.push('Criteria differ from the ticket snapshot. Review mappings before relying on them.')

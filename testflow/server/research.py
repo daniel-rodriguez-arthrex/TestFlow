@@ -149,7 +149,8 @@ def git_dir(repo):
 
 
 def repository_stamp(root):
-    digest = hashlib.sha256()
+    # Bump the label when diff extraction changes, so cached evidence is rebuilt.
+    digest = hashlib.sha256(b"excerpt-v2")
     for repo, name, _ in clones(root):
         marker = git_dir(repo)
         for path in [marker/"HEAD", marker/"packed-refs", *sorted((marker/"refs").rglob("*"))]:
@@ -161,6 +162,11 @@ def repository_stamp(root):
 
 _fetched = {}
 FETCH_INTERVAL = 600
+RULE_LINE = re.compile(r"(?i)invalid|error|fail|reject|throw|unknown|duplicate|unavailable|limit|\bmax|\bmin\b|"
+                       r"\blength\b|\brange\b|[<>]=?\s*\d")
+TEST_TITLE = re.compile(r"""^(?:it|test)\(\s*(['"`])(.{8,160}?)\1""")
+BACK_MERGE = re.compile(r"Merge (?:remote-tracking )?branch '(?:origin/)?(?:dev|develop|main|master|release[\w./-]*)'",
+                        re.I)
 
 
 def fetch_remotes(root, project=None):
@@ -202,15 +208,13 @@ def pull_request(remote, subject):
     return f"https://bitbucket.org/arthrexact/{repo[1]}/pull-requests/{number[1]}" if repo and number else ""
 
 
-def diff_excerpt(repo, sha, paths, limit=4800):
-    """Changed docs first, then added source lines. Tests, lockfiles and data files are skipped."""
-    parts = []
-    for path in [p for p in paths if p.lower().endswith(".md")][:2]:
-        try:
-            parts.append(f"{path}:\n{git(repo, 'show', f'{sha}:{path}')[:1400]}")
-        except (OSError, subprocess.SubprocessError):
-            continue
-    code = [p for p in paths if not re.search(r"\.(md|json|lock|ya?ml|svg|png)$|(^|/)tests?/|\.(test|spec)\.", p.lower())]
+def diff_excerpt(repo, sha, paths, limit=6000):
+    """Error and limit rules first, then test titles, changed docs and added source lines.
+
+    Lockfiles and data files are skipped. Rules come first so later trimming cannot drop them.
+    """
+    test_path = r"(^|/)tests?/|\.(test|spec)\."
+    code = [p for p in paths if not re.search(r"\.(md|json|lock|ya?ml|svg|png)$|" + test_path, p.lower())]
     try:
         # Files with the most added lines usually carry the behavior; small edits are mostly wiring.
         added_counts = {}
@@ -220,18 +224,36 @@ def diff_excerpt(repo, sha, paths, limit=4800):
         code.sort(key=lambda p: -added_counts.get(p, 0))
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
-    for path in code[:4]:
+
+    def added_lines(path):
         try:
             patch = git(repo, "diff", "--no-ext-diff", "--no-textconv", "-U0", sha+"^1", sha, "--", path)
         except (OSError, subprocess.SubprocessError):
-            continue
+            return []
         # Selectors reach the model only through their own reviewable record, never through excerpts.
-        added = [re.sub(r"""\s*\bdata-test-?id=["'][^"']*["']""", "", line[1:]).strip()
-                 for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
-        added = [line for line in added if len(line) > 2 and not re.match(r"(import|from|export \{|\}|//\s*$)", line)]
-        if added:
-            parts.append(f"{path} (added lines):\n" + "\n".join(added[:25]))
-    return clean("\n\n".join(parts))[:limit]
+        return [re.sub(r"""\s*\bdata-test-?id=["'][^"']*["']""", "", line[1:]).strip()
+                for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
+
+    rules, files = [], []
+    for position, path in enumerate(code[:8]):
+        added = [line for line in added_lines(path)
+                 if len(line) > 2 and not re.match(r"(import|from|export \{|\}|//\s*$)", line)]
+        rules += [line for line in added if RULE_LINE.search(line)][:10]
+        if added and position < 4:
+            files.append(f"{path} (added lines):\n" + "\n".join(added[:25]))
+    titles = [match[2] for path in [p for p in paths if re.search(test_path, p.lower())][:4]
+              for match in map(TEST_TITLE.search, added_lines(path)) if match]
+    parts = []
+    if rules:
+        parts.append("Error, limit and validation rules (added lines):\n" + "\n".join(dict.fromkeys(rules))[:2200])
+    if titles:
+        parts.append("Behaviors covered by developer tests:\n" + "\n".join(dict.fromkeys(titles))[:1800])
+    for path in [p for p in paths if p.lower().endswith(".md")][:2]:
+        try:
+            parts.append(f"{path}:\n{git(repo, 'show', f'{sha}:{path}')[:1400]}")
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return clean("\n\n".join(parts + files))[:limit]
 
 
 def local_changes(root, ticket):
@@ -249,6 +271,8 @@ def local_changes(root, ticket):
                 sha, *parents = head.split()
                 if re.fullmatch("[a-f0-9]{40}", sha) and sha not in seen:
                     entries.append((sha, len(parents) > 1, subject))
+            # Merging the main line into a feature branch brings in other tickets' changes.
+            entries = [e for e in entries if not (e[1] and BACK_MERGE.match(e[2]))]
             # A merge diff covers the whole pull request, so its individual commits are redundant.
             entries = [e for e in entries if e[1]] or entries
             if not entries:
@@ -423,7 +447,7 @@ class Collector:
                     continue
                 if kind == "implementation":
                     matches = body["matches"][:4]
-                    share = 5200 // max(1, len(matches))
+                    share = 10000 // max(1, len(matches))
                     body = {"note": "Diffs TestFlow read from local git at these commits. Role automation is test "
                                     "code, not product behavior.",
                             "matches": [{"repo": m["checkout"], "role": m.get("role", "product"), "sha": m["commit"][:12],
@@ -438,7 +462,7 @@ class Collector:
                 if remaining < 100:
                     break
                 limit = min(remaining, 9000 if kind == "research" else 3000 if kind in ("team", "correction")
-                            else 6500 if kind == "implementation" else 1150)
+                            else 12000 if kind == "implementation" else 1150)
                 excerpt = text[:limit]
                 if len(text) > limit and "\n" in excerpt:
                     excerpt = excerpt.rsplit("\n", 1)[0]

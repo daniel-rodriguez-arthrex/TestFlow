@@ -162,7 +162,8 @@ class Publisher:
 
         def run():
             try:
-                with activity.writer(self.data(), "publish"):
+                # Drafting may be reading Jira with the same Chrome profile. It finishes quickly.
+                with activity.writer(self.data(), "publish"), activity.writer(self.data(), "chrome", wait=90):
                     end = {**(work() or {}), "state": "done"}
             except (Stop, activity.Busy) as exc:
                 end = {"state": "error", "error": str(exc)}

@@ -58,7 +58,8 @@ patient data and sensitive material out of prompts, fixtures, research files and
 | Evidence inspection and connection status | [KnowledgeExplorer.tsx](../testflow/src/components/KnowledgeExplorer.tsx), [Connections.tsx](../testflow/src/components/Connections.tsx). [ContextExplorer.tsx](../testflow/src/components/ContextExplorer.tsx) is a demo, not the live evidence store. |
 | HTTP routes, validation, case storage, CLI invocation and run coordination | [app.py](../testflow/server/app.py) |
 | Evidence collection, source versions, selection and prompt construction | [research.py](../testflow/server/research.py), [knowledge.py](../testflow/server/knowledge.py), [authoring_context.py](../testflow/server/authoring_context.py) |
-| Request sizing, deduplication and splitting | [delivery.py](../testflow/server/delivery.py) |
+| Ticket facts read without AI for first drafts | [jira_facts.py](../testflow/server/jira_facts.py) |
+| Request sizing, deduplication, splitting and compact-draft expansion | [delivery.py](../testflow/server/delivery.py) |
 | Old and new comparison, step layout and export preview | [ProposalDiff.tsx](../testflow/src/components/ProposalDiff.tsx), [diff.ts](../testflow/src/diff.ts) |
 | Image upload, expiry and prompt instructions | [Attachments.tsx](../testflow/src/components/Attachments.tsx), [attachments.py](../testflow/server/attachments.py) |
 | Execution records, revisions, pending repairs, usage and writer coordination | [activity.py](../testflow/server/activity.py) |
@@ -81,7 +82,13 @@ knowledge through PostgreSQL. Neither is a required dependency or automatic draf
 
 ### Research decision
 
-Automatic is the UI default. Initial generation normally checks Jira. Refinement and gap
+Automatic is the UI default. For a first draft TestFlow reads the ticket, its comments, linked
+and related stories and existing tests itself, using the publishing Chrome profile in a
+headless window, and Devin drafts in one request without tools. Drafts that fail the checks in
+[draft_checks.py](../testflow/server/draft_checks.py), such as combined actions, setup left in
+preconditions or an uncovered criterion, get one repair request. If that read fails (for
+example, not signed in, or publishing is using the profile), Devin checks Jira live instead.
+Refinement and gap
 analysis use local preflight before submission. Missing implementation review, failed research,
 different cached criteria, changed repository references, a review older than seven days or a
 request for current evidence can trigger a live check. Small wording edits can reuse saved
@@ -92,8 +99,8 @@ context. The wording shortcut does not apply to gap analysis.
   draft generation needs a usable cached ticket and skips the live duplicate check.
 
 Preflight does not silently fetch Jira. Local freshness signals cannot prove that a remote
-ticket or branch is unchanged. A research receipt reports what the model says it reviewed;
-it is not proof of device behavior.
+ticket or branch is unchanged. A research receipt reports what the model says it reviewed, or
+for one-request drafts what TestFlow supplied; it is not proof of device behavior.
 
 ### What the coverage report means
 

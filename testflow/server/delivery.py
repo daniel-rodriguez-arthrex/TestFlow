@@ -87,6 +87,55 @@ def unresolved(steps):
         for step in steps for cell in (step if isinstance(step, list) else [step]))
 
 
+STEP_REFERENCE = re.compile(r"\b[Ss]teps? \d+(?:(?:, | and | through | to |-)\d+)*")
+
+
+def shift_references(step, offset):
+    """Renumber "step 2" style text, which the model wrote counting only the draft's own steps."""
+    if not isinstance(step, list):
+        return step
+    move = lambda found: re.sub(r"\d+", lambda n: str(int(n[0]) + offset), found[0])
+    return [STEP_REFERENCE.sub(move, cell) if isinstance(cell, str) else cell for cell in step]
+
+
+def expand_suite(payload):
+    """Rebuild standalone drafts from blocks the model wrote once. Other shapes pass through.
+
+    ``stepCriteria`` and ``controls`` number only a draft's own steps, so setup steps shift them.
+    """
+    if isinstance(payload, dict) and isinstance(payload.get("shared"), dict) and "drafts" not in payload:
+        nested = payload["shared"].get("drafts")
+        payload = payload | {"drafts": nested} if isinstance(nested, list) else payload
+    if not (isinstance(payload, dict) and isinstance(payload.get("drafts"), list)):
+        if isinstance(payload, list) and any(isinstance(d, dict) and d.get("setup") for d in payload):
+            raise ValueError("A draft refers to a setup block that was not returned.")
+        return payload
+    shared = payload["shared"] if isinstance(payload.get("shared"), dict) else {}
+    rows = []
+    blocks = shared.get("setup") if isinstance(shared.get("setup"), dict) else {}
+    for draft in payload["drafts"]:
+        if not isinstance(draft, dict):
+            rows.append(draft)
+            continue
+        row = dict(draft)
+        name = row.pop("setup", None)
+        if name:
+            setup = blocks.get(name) if isinstance(name, str) else None
+            if not isinstance(setup, list) or not isinstance(row.get("steps"), list):
+                raise ValueError("A draft refers to a setup block that was not returned.")
+            row["steps"] = setup + [shift_references(step, len(setup)) for step in row["steps"]]
+            for field in ("stepCriteria", "controls"):
+                if isinstance(row.get(field), dict):
+                    row[field] = {str(int(n) + len(setup)) if n.isdigit() else n: v for n, v in row[field].items()}
+        common, own = shared.get("preconditions"), row.get("preconditions", [])
+        if isinstance(common, list) and isinstance(own, list):
+            row["preconditions"] = common + [p for p in own if p not in common]
+        if "context" in shared:
+            row.setdefault("context", shared["context"])
+        rows.append(row)
+    return rows
+
+
 def plan(instructions, context, suffix, split, model):
     cases = context["cases"]
     common = {k: v for k, v in context.items() if k != "cases"}

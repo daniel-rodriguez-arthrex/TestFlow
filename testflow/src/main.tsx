@@ -47,7 +47,6 @@ import {
   AnalysisStatus,
   AnalyzeMode,
   ConnectionSettings,
-  DEFAULT_INSTRUCTIONS,
   FieldErrors,
   ModelOption,
   OutlineItem,
@@ -673,7 +672,7 @@ function Analyze({
                     value={selectedModel}
                     onChange={e => onSelectModel(e.target.value)}
                   >
-                    <option value="">Devin default</option>
+                    <option value="">Default (Sonnet 5.5)</option>
                     {models.map(m => (
                       <option key={m.id} value={m.id}>
                         {m.label}
@@ -685,9 +684,7 @@ function Analyze({
                 <ImageField images={images} disabled={pending}>
                   <label className="expect-field">
                     Notes (optional)
-                    <textarea
-                      rows={5}
-                      maxLength={2000}
+                    <input
                       disabled={pending}
                       placeholder="Scope, exclusions, or edge cases"
                       value={expectations}
@@ -1049,7 +1046,7 @@ function App() {
   const [collapsed, setCollapsed] = useState(true)
   const [analyzeSeed, setAnalyzeSeed] = useState('')
   const [analyzeSeedTitle, setAnalyzeSeedTitle] = useState('')
-  const [analyzeSeedExpectations, setAnalyzeSeedExpectations] = useState(DEFAULT_INSTRUCTIONS)
+  const [analyzeSeedExpectations, setAnalyzeSeedExpectations] = useState('')
   const [analyzeSeedImages, setAnalyzeSeedImages] = useState<string[]>([])
   const [query, search] = useState('')
   const [message, notify] = useState('')
@@ -1268,7 +1265,7 @@ function App() {
     setAnalysis(IDLE_ANALYSIS)
   }, [])
 
-  const openAnalyze = useCallback((ticketKey = '', title = '', expectations = DEFAULT_INSTRUCTIONS, images: string[] = []) => {
+  const openAnalyze = useCallback((ticketKey = '', title = '', expectations = '', images: string[] = []) => {
     setAnalyzeSeed(ticketKey)
     setAnalyzeSeedTitle(title)
     setAnalyzeSeedExpectations(expectations)
@@ -1330,10 +1327,7 @@ function App() {
         if (opts.proposal) Object.assign(body, opts.proposal)
         if (opts.researchMode) body.researchMode = opts.researchMode
         if (opts.images?.length) body.images = opts.images
-        // The default describes test steps, so plans and questions only get the tester's own text.
-        const notes = mode === 'outline' || mode === 'questions'
-          ? cleanExpectations.replace(DEFAULT_INSTRUCTIONS, '').trim() : cleanExpectations
-        if (notes) body.expectations = notes
+        if (cleanExpectations) body.expectations = cleanExpectations
         if (cleanModel) body.model = cleanModel
         if (mode !== 'draft') body.mode = mode
         if (allowNoPlan) body.allowNoPlan = true
