@@ -106,6 +106,20 @@ DRAFT_RULES = (
     "result in preconditions. Copy the complete context object, including every criterion verbatim, into every "
     "draft; never shorten it in later drafts. Every index in stepCriteria must also appear in mapped. "
 )
+# Sent inline with every draft and refinement; the model cannot be relied on to open the standards files.
+HARD_RULES = (
+    "Hard rules override style requests. Write for a first-time tester. One imperative action per step with "
+    "an observable result. Be concise in language, not execution detail. Never compress navigation to save "
+    "steps: 'tap Settings, tap Exit Kiosk Mode and enter the password' is three separate steps. Include how "
+    "to return, verify the initial state before the trigger, and restore changed settings when appropriate. "
+    "Check every THEN against the manual results: if the requirement could fail while the steps pass, verify "
+    "the actual transition. Never move essential checks to notes alone. Use product terms, never invented "
+    "labels such as Source A, Baseline A or Sign-in C; use the actual name, or describe the item and refer to "
+    "the step where it was recorded. Keep research limitations and tool chatter out of test content. Data is "
+    "an empty string unless an exact input or variable placeholder is needed; never put instructions, setup, "
+    "timing or qualifiers in Data. Express essential setup as explicit Action steps with visible results. "
+    "At most four BDD clauses: one GIVEN, WHEN and THEN in order and at most one AND. "
+)
 
 
 def compact(value):

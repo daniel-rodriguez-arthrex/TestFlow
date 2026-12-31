@@ -401,6 +401,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("--export", called_args)
         self.assertEqual(called_args[-1], "-p")
         self.assertIn(b"UI steps only, skip SSH", prompts[-1])
+        self.assertIn(b"never invented labels such as Source A", prompts[-1])
         self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.PIPE)
         large = "Control \u2192 \U0001f600\n" * 8000
         app.ask_devin(large)
@@ -688,6 +689,7 @@ class DashboardTests(unittest.TestCase):
         change, = self.analyze(payload=opts).json()["proposals"]
         self.assertEqual(change["steps"], [row] + base["steps"][1:])
         self.assertNotIn(base["steps"][-1][0], ask.call_args.args[0])
+        self.assertIn("never invented labels such as Source A", ask.call_args.args[0])
         ask.return_value = [base, dict(base, summary="Room - A separate outcome")]
         proposal, = self.analyze(payload=dict(mode="gaps", targets=targets)).json()["proposals"]
         self.assertEqual(proposal["xray"], "")

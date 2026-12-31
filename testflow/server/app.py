@@ -1378,7 +1378,8 @@ def generate(key: str, *, expectations="", model="", allow_no_plan=True, repairs
         'For complete existing coverage return {"existing":"ACTMG2-1234"} or {"existing":["ACTMG2-1234","ACTMG2-1235"]} '
         "with the actual linked Test key(s). "
         f'If blocked return {{"blocked":"jira"}} using jira, scope or context as appropriate.{focus} '
-        + authoring_context.DRAFT_RULES + authoring_context.STORY_COVERAGE + authoring_context.EXECUTION
+        + authoring_context.DRAFT_RULES + authoring_context.HARD_RULES
+        + authoring_context.STORY_COVERAGE + authoring_context.EXECUTION
         + authoring_context.RESEARCH + "Local reference data: " + authoring_context.compact(pack))
     if saved_only:
         if not preview.get("cached") or not (preview["criteria"] or preview["description"]) or preview["issueType"] not in ("Story","User Story","Bug"):
@@ -1391,7 +1392,8 @@ def generate(key: str, *, expectations="", model="", allow_no_plan=True, repairs
             "version, component, scenario, bdd (GIVEN, WHEN, THEN strings), steps ([action,data,result] arrays), "
             "preconditions and notes (nonempty string arrays), mapped (zero-based AC indices), stepCriteria, "
             "context (copy title, issueType, plan, description and criteria verbatim). Include positive, negative, "
-            "edge and input checklist coverage. Do not invent controls or outcomes. " + authoring_context.EXECUTION +
+            "edge and input checklist coverage. Do not invent controls or outcomes. " + authoring_context.HARD_RULES +
+            authoring_context.EXECUTION +
             authoring_context.STORY_COVERAGE + focus + authoring_context.compact({"ticket":preview, "references":pack}))
         payload, evidence = require_images(ask_devin(prompt, model=model or None)), None
     else:
@@ -1695,10 +1697,10 @@ def suggest(key, body, *, preview=False):
         live, reason = research.decision(body.researchMode, body.expectations, status, gaps=gaps)
     policy = authoring_context.RESEARCH if live else "Offline. No tools, commands, external access or writes. "
     prompt = (
-        "Matrix Linux test authoring. " + policy + authoring_context.EXECUTION +
+        "Matrix Linux test authoring. " + policy + authoring_context.HARD_RULES + authoring_context.EXECUTION +
         "Keep each case focused on its mapped zero-based ACs. If live criteria conflict with the saved "
         "criteria, flag the conflict in a Blocked: precondition; do not silently remap requirements. "
-        "Use the manual step data for required setup because Xray does not receive local preconditions. "
+        "Put required setup in the manual steps because Xray does not receive local preconditions. "
         "Prefer exact product actions and observable results over generic commentary. "
         "sharedReferences applies to every case; resolve @control IDs from controlDefinitions. "
         "Each @step ID represents one full row from stepDefinitions. Return expanded rows only, never IDs. "
