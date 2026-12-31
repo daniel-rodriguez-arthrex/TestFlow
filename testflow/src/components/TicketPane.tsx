@@ -7,7 +7,7 @@ import {ProposedTest} from './ProposalDiff'
 import {GapPlanner, GapReport, ProposalRequest, ResearchMode, ResearchModes} from './Authoring'
 import type {AnalysisResult} from '../types'
 import {ResearchContext} from './ExecutionReview'
-import {ModelOption, PublishCandidate, SprintData, Test, TicketPreview, formatRelativeTime, issueKind, jira, readiness, reviewNotes, statusOf} from '../types'
+import {DEFAULT_INSTRUCTIONS, ModelOption, PublishCandidate, SprintData, Test, TicketPreview, formatRelativeTime, issueKind, jira, readiness, reviewNotes, statusOf} from '../types'
 
 type Props = {
   ticket: string
@@ -58,7 +58,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const [engineering, includeEngineering] = useState(false)
-  const [instructions, setInstructions] = useState('')
+  const [instructions, setInstructions] = useState(DEFAULT_INSTRUCTIONS)
   const images = useImages()
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -268,7 +268,7 @@ export function TicketPane({ticket, sprint, all, busy, onGenerate, onPlan, model
             </label>
             <ImageField images={images} disabled={busy}>
               <label>Generation instructions (optional)
-                <textarea rows={2} value={instructions} maxLength={2000} disabled={busy}
+                <textarea rows={5} value={instructions} maxLength={2000} disabled={busy}
                   placeholder="Focus on specific workflows or edge cases" onChange={e => setInstructions(e.target.value)}/>
               </label>
             </ImageField>

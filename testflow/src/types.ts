@@ -149,6 +149,11 @@ export type OutlineItem = {
 
 export type AnalyzeMode = 'draft' | 'outline' | 'questions' | 'refine' | 'gaps'
 
+// Spelled out because Devin rarely opens the gold standard files itself.
+export const DEFAULT_INSTRUCTIONS = 'Follow the Matrix Linux gold standard and write thorough, independently executable tests. '
+  + 'Start from a known screen and include each setup action as a step. Use one action per step with a specific, observable expected result. '
+  + 'Check every value named in the acceptance criteria and confirm the end state. Do not pad steps or invent controls; mark unknowns as Blocked.'
+
 export type DeliveryPlan = {
   research?: boolean
   reason?: string
